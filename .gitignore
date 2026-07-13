@@ -13,6 +13,7 @@ wheels/
 qdrant_storage/
 logs/
 embedding-models/
+*.pkl
 
 # Debug and temporary files
 debug_*.py
