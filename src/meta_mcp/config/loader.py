@@ -38,14 +38,14 @@ def load_mcp_servers_from_json(json_path: str) -> list[ChildServerConfig]:
         FileNotFoundError: If JSON file not found.
         ValueError: If JSON is invalid.
     """
-    json_path = Path(json_path)
-    if not json_path.exists():
-        raise FileNotFoundError(f"MCP servers JSON file not found: {json_path}")
+    json_file = Path(json_path)
+    if not json_file.exists():
+        raise FileNotFoundError(f"MCP servers JSON file not found: {json_file}")
 
-    logger.info(f"Loading MCP servers from: {json_path}")
+    logger.info(f"Loading MCP servers from: {json_file}")
 
     try:
-        with open(json_path, encoding="utf-8") as f:
+        with open(json_file, encoding="utf-8") as f:
             data = json.load(f)
 
         # Extract mcpServers section
@@ -115,14 +115,14 @@ def load_config(
             logger.info("No config file found, using defaults")
             return MetaMCPConfig()
 
-    config_path = Path(config_path)
-    if not config_path.exists():
-        raise FileNotFoundError(f"Configuration file not found: {config_path}")
+    config_file = Path(config_path)
+    if not config_file.exists():
+        raise FileNotFoundError(f"Configuration file not found: {config_file}")
 
-    logger.info(f"Loading configuration from: {config_path}")
+    logger.info(f"Loading configuration from: {config_file}")
 
     try:
-        with open(config_path, encoding="utf-8") as f:
+        with open(config_file, encoding="utf-8") as f:
             raw_config = yaml.safe_load(f)
 
         if raw_config is None:
@@ -163,13 +163,13 @@ def save_config(config: MetaMCPConfig, config_path: str) -> None:
         config: Configuration object to save.
         config_path: Path to save configuration file.
     """
-    config_path = Path(config_path)
-    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_file = Path(config_path)
+    config_file.parent.mkdir(parents=True, exist_ok=True)
 
     # Convert to dict and save
     config_dict = config.model_dump(exclude_unset=False)
 
-    with open(config_path, "w", encoding="utf-8") as f:
+    with open(config_file, "w", encoding="utf-8") as f:
         yaml.dump(
             config_dict,
             f,
@@ -178,7 +178,7 @@ def save_config(config: MetaMCPConfig, config_path: str) -> None:
             indent=2,
         )
 
-    logger.info(f"Configuration saved to: {config_path}")
+    logger.info(f"Configuration saved to: {config_file}")
 
 
 def get_default_config() -> dict[str, Any]:

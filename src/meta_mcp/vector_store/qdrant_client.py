@@ -79,15 +79,18 @@ class QdrantVectorStore:
 
     async def _ensure_collections(self) -> None:
         """Create collections if they don't exist."""
+        client = self.client
+        if client is None:
+            raise RuntimeError("Qdrant client is not initialized")
 
         def create_collection_if_not_exists(collection_name: str, vector_size: int):
             try:
-                self.client.get_collection(collection_name)
+                client.get_collection(collection_name)
                 self.logger.debug(f"Collection {collection_name} already exists")
             except (ResponseHandlingException, UnexpectedResponse) as e:
                 # Collection doesn't exist, create it
                 if "doesn't exist" in str(e) or "Not found" in str(e):
-                    self.client.create_collection(
+                    client.create_collection(
                         collection_name=collection_name,
                         vectors_config=models.VectorParams(
                             size=vector_size,
@@ -172,6 +175,9 @@ class QdrantVectorStore:
         Returns:
             List of similar tools with metadata and scores.
         """
+        client = self.client
+        if client is None:
+            raise RuntimeError("Qdrant client is not initialized")
 
         def search():
             query_filter = None
@@ -185,7 +191,7 @@ class QdrantVectorStore:
                     ]
                 )
 
-            return self.client.search(
+            return client.search(
                 collection_name=self.tools_collection,
                 query_vector=query_vector,
                 query_filter=query_filter,
@@ -227,7 +233,7 @@ class QdrantVectorStore:
                     no_threshold_results = (
                         await asyncio.get_event_loop().run_in_executor(
                             None,
-                            lambda: self.client.search(
+                            lambda: client.search(
                                 collection_name=self.tools_collection,
                                 query_vector=query_vector,
                                 limit=min(5, limit),

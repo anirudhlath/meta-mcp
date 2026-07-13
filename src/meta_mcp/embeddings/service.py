@@ -48,9 +48,13 @@ class EmbeddingService:
 
     async def _initialize_lm_studio(self) -> None:
         """Initialize LM Studio client if available."""
+        endpoint = self.config.lm_studio_endpoint
+        if not endpoint:
+            return
+
         try:
             self.lm_studio_client = httpx.AsyncClient(
-                base_url=self.config.lm_studio_endpoint.rstrip("/"),
+                base_url=endpoint.rstrip("/"),
                 timeout=30.0,
             )
 
@@ -199,7 +203,11 @@ class EmbeddingService:
         Returns:
             Embedding vector.
         """
-        response = await self.lm_studio_client.post(
+        client = self.lm_studio_client
+        if client is None:
+            raise RuntimeError("LM Studio client is not initialized")
+
+        response = await client.post(
             "/embeddings",
             json={
                 "input": text,
@@ -224,7 +232,11 @@ class EmbeddingService:
         Returns:
             List of embedding vectors.
         """
-        response = await self.lm_studio_client.post(
+        client = self.lm_studio_client
+        if client is None:
+            raise RuntimeError("LM Studio client is not initialized")
+
+        response = await client.post(
             "/embeddings",
             json={
                 "input": texts,

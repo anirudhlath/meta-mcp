@@ -32,8 +32,8 @@ class HealthResult:
     name: str
     status: HealthStatus
     message: str
-    details: dict[str, Any] = None
-    fix_suggestion: str = None
+    details: dict[str, Any] | None = None
+    fix_suggestion: str | None = None
 
     def __post_init__(self):
         if self.details is None:
@@ -43,7 +43,7 @@ class HealthResult:
 class HealthChecker:
     """Main health checker for the Meta MCP Server system."""
 
-    def __init__(self, console: Console = None):
+    def __init__(self, console: Console | None = None):
         self.console = console or Console()
         self.results: list[HealthResult] = []
         self.dependency_checker = DependencyChecker()
@@ -52,8 +52,8 @@ class HealthChecker:
 
     async def run_health_check(
         self,
-        config_path: str = None,
-        mcp_servers_json: str = None,
+        config_path: str | None = None,
+        mcp_servers_json: str | None = None,
         fix_issues: bool = False,
         setup_docker: bool = False,
         download_models: bool = False,
@@ -95,7 +95,7 @@ class HealthChecker:
         return self._generate_output(output_format)
 
     async def _check_configuration(
-        self, config_path: str = None, mcp_servers_json: str = None
+        self, config_path: str | None = None, mcp_servers_json: str | None = None
     ) -> MetaMCPConfig | None:
         """Check configuration file validity."""
         try:
@@ -128,10 +128,11 @@ class HealthChecker:
     async def _check_file_system(self, config: MetaMCPConfig, fix_issues: bool):
         """Check file system requirements."""
         required_dirs = [
-            Path(config.logging.file).parent,
             Path(config.embeddings.cache_dir),
             Path("./docs"),
         ]
+        if config.logging.file:
+            required_dirs.append(Path(config.logging.file).parent)
 
         missing_dirs = []
         for dir_path in required_dirs:

@@ -163,7 +163,9 @@ class DockerManager:
             self.logger.debug(f"Failed to check service {service_name}: {e}")
             return False
 
-    async def start_services(self, service_names: list[str] = None) -> dict[str, bool]:
+    async def start_services(
+        self, service_names: list[str] | None = None
+    ) -> dict[str, bool]:
         """Start Docker services.
 
         Args:
@@ -232,7 +234,9 @@ class DockerManager:
             self.logger.debug(f"Exception starting {service_name}: {e}")
             return False
 
-    async def stop_services(self, service_names: list[str] = None) -> dict[str, bool]:
+    async def stop_services(
+        self, service_names: list[str] | None = None
+    ) -> dict[str, bool]:
         """Stop Docker services.
 
         Args:

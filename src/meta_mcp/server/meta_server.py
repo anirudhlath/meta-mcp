@@ -319,7 +319,7 @@ class MetaMCPServer:
         return self.available_tools
 
     async def select_tools_for_context(
-        self, query: str, context: dict[str, Any] = None
+        self, query: str, context: dict[str, Any] | None = None
     ) -> list[Tool]:
         """Select tools based on query and context.
 

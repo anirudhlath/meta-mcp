@@ -66,7 +66,7 @@ def run_server(
 
     # Load configuration
     try:
-        config_path = config.value if hasattr(config, "value") else config
+        config_path = getattr(config, "value", config)
         server_config = load_config(config_path, mcp_servers_json)
     except Exception as e:
         console.print(f"[red]Error loading configuration: {e}[/red]")
@@ -91,7 +91,7 @@ def run_server(
     logger.info(f"Web UI: {'enabled' if server_config.web_ui.enabled else 'disabled'}")
 
     # Create and run server
-    config_path_str = config.value if hasattr(config, "value") else config
+    config_path_str = getattr(config, "value", config)
     server = MetaMCPServer(server_config, config_path_str)
 
     try:
