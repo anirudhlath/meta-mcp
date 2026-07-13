@@ -43,4 +43,4 @@ jobs:
       run: uv build
 
     - name: Test CLI entry point
-      run: uv run mcp-router --help
+      run: uv run meta-mcp --help

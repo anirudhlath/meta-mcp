@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run all quality checks for mcp-router
+# Run all quality checks for meta-mcp
 
 set -e
 

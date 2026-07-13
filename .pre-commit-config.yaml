@@ -1,4 +1,4 @@
-# Pre-commit configuration for mcp-router
+# Pre-commit configuration for meta-mcp
 # See https://pre-commit.com for more information
 repos:
   # Ruff - Fast Python linter and formatter (replaces flake8, isort, black)

@@ -1,5 +1,5 @@
 [project]
-name = "mcp-router"
+name = "meta-mcp"
 version = "0.1.2"
 description = "Intelligent MCP (Model Context Protocol) router with automatic tool selection"
 readme = "README.md"
@@ -58,7 +58,7 @@ web = [
 ]
 
 [project.scripts]
-mcp-router = "meta_mcp.main:main_uvx"
+meta-mcp = "meta_mcp.main:main_uvx"
 
 [build-system]
 requires = ["hatchling"]

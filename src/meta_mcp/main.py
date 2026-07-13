@@ -17,8 +17,8 @@ from .utils.logging import setup_logging
 
 console = Console()
 app = typer.Typer(
-    name="mcp-router",
-    help="Intelligent MCP router with automatic tool selection. Run 'uvx mcp-router' for automatic setup.",
+    name="meta-mcp",
+    help="Intelligent MCP router with automatic tool selection. Run 'meta-mcp' for automatic setup.",
     no_args_is_help=False,  # Changed to allow no-args execution
 )
 
@@ -443,7 +443,7 @@ async def auto_setup() -> bool:
     try:
         from .health.setup_manager import SetupManager
 
-        console.print("[blue]Setting up mcp-router infrastructure...[/blue]")
+        console.print("[blue]Setting up meta-mcp infrastructure...[/blue]")
 
         setup_manager = SetupManager(console)
 
@@ -486,7 +486,7 @@ def _start_server(
         if mcp_servers_json is None:
             mcp_servers_json = auto_mcp_json
 
-    console.print("[blue]Starting MCP Router...[/blue]")
+    console.print("[blue]Starting Meta MCP...[/blue]")
 
     if config:
         console.print(f"Using config: {config}")
@@ -580,7 +580,7 @@ def start(
         help="Automatically setup infrastructure",
     ),
 ) -> None:
-    """Start MCP Router with automatic setup (uvx-friendly command)."""
+    """Start Meta MCP with automatic setup (uvx-friendly command)."""
     _start_server(
         config=config,
         mcp_servers_json=mcp_servers_json,
