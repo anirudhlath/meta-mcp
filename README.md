@@ -1,5 +1,7 @@
 # Meta MCP
 
+[![CI](https://github.com/anirudhlath/meta-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/anirudhlath/meta-mcp/actions/workflows/ci.yml)
+
 An intelligent MCP (Model Context Protocol) router that routes requests to child MCP servers using advanced tool selection strategies. Meta MCP acts as a smart proxy, optimizing context length and reducing LLM confusion by selectively exposing only the most relevant tools based on the current context.
 
 ## Quick Start
