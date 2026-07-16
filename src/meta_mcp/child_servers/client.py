@@ -33,12 +33,16 @@ class ChildServerClient:
         self._request_id = 0
         self._pending_requests: dict[int, asyncio.Future] = {}
         self._read_task: asyncio.Task | None = None
+        self._stderr_task: asyncio.Task | None = None
 
     async def initialize(self) -> None:
         """Initialize the client and perform handshake."""
         try:
-            # Start reading responses
+            # Start reading responses and draining stderr. The stderr drain
+            # prevents the child from blocking on a full stderr pipe buffer
+            # (~64KB) while it is busy serving a request.
             self._read_task = asyncio.create_task(self._read_responses())
+            self._stderr_task = asyncio.create_task(self._drain_stderr())
 
             # Perform MCP handshake
             await self._handshake()
@@ -297,25 +301,101 @@ class ChildServerClient:
                 error=str(e),
             )
 
+    async def _drain_stderr(self) -> None:
+        """Continuously drain the child's stderr so its pipe never fills.
+
+        A child that logs heavily to stderr would otherwise block on a full
+        64KB pipe buffer once nobody reads it, deadlocking its stdout
+        responses. Each line is logged at debug level tagged with the server
+        name. The task runs until the pipe closes or it is cancelled on stop.
+        """
+        stderr = self.process.stderr
+        if stderr is None:
+            return
+
+        try:
+            while True:
+                line = await stderr.readline()
+                if not line:
+                    break
+                text = line.decode("utf-8", errors="replace").rstrip()
+                if text:
+                    self.logger.debug(
+                        "child stderr", server=self.server_name, line=text
+                    )
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            self.logger.debug(
+                "Stopped draining stderr",
+                server=self.server_name,
+                error=str(e),
+            )
+
     async def _handle_message(self, message: dict[str, Any]) -> None:
         """Handle an incoming JSON-RPC message.
 
         Args:
             message: Parsed JSON-RPC message.
         """
+        method = message.get("method")
+
+        # A message carrying both an ``id`` and a ``method`` is a server ->
+        # client request (e.g. MCP ``ping``), not a response. Answer it so the
+        # child never blocks waiting on a reply.
+        if "id" in message and method is not None:
+            await self._handle_server_request(message)
+            return
+
         if "id" in message:
-            # Response to a request
+            # Response to one of our requests.
             request_id = message["id"]
-            if request_id in self._pending_requests:
-                future = self._pending_requests[request_id]
-                if not future.done():
-                    future.set_result(message)
+            future = self._pending_requests.get(request_id)
+            if future is not None and not future.done():
+                future.set_result(message)
+            return
+
+        # Notification (no id) - log it.
+        self.logger.debug(
+            "Received notification",
+            server=self.server_name,
+            method=method,
+        )
+
+    async def _handle_server_request(self, message: dict[str, Any]) -> None:
+        """Answer a server -> client JSON-RPC request.
+
+        Replies to ``ping`` with an empty result and to every other method with
+        a JSON-RPC ``-32601`` method-not-found error, so the child always gets a
+        response instead of silently timing out.
+
+        Args:
+            message: The incoming request (has both ``id`` and ``method``).
+        """
+        request_id = message["id"]
+        method = message.get("method")
+
+        response: dict[str, Any]
+        if method == "ping":
+            response = {"jsonrpc": "2.0", "id": request_id, "result": {}}
         else:
-            # Notification - log it
-            self.logger.debug(
-                "Received notification",
+            response = {
+                "jsonrpc": "2.0",
+                "id": request_id,
+                "error": {
+                    "code": -32601,
+                    "message": f"Method not found: {method}",
+                },
+            }
+
+        try:
+            await self._write_message(response)
+        except Exception as e:
+            self.logger.warning(
+                "Failed to answer server request",
                 server=self.server_name,
-                method=message.get("method"),
+                method=method,
+                error=str(e),
             )
 
     def _get_request_id(self) -> int:
@@ -331,13 +411,14 @@ class ChildServerClient:
         """Clean up the client and close connections."""
         self.logger.debug("Cleaning up MCP client", server=self.server_name)
 
-        # Cancel read task
-        if self._read_task and not self._read_task.done():
-            self._read_task.cancel()
-            try:
-                await self._read_task
-            except asyncio.CancelledError:
-                pass
+        # Cancel background reader tasks (stdout responses + stderr drain).
+        for task in (self._read_task, self._stderr_task):
+            if task and not task.done():
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
 
         # Cancel any pending requests
         for future in self._pending_requests.values():

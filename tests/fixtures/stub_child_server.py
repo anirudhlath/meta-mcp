@@ -11,14 +11,28 @@ Speaks the line-framed JSON-RPC-over-stdio protocol that
 
 Any other request (a message carrying an ``id``) gets a JSON-RPC
 method-not-found error so the client never blocks waiting for a reply.
+
+Two env vars drive robustness-test variants:
+
+- ``STUB_STDERR_BYTES``: before answering each ``tools/call``, write this many
+  bytes to stderr (newline framed). With no drain on the parent side the child
+  blocks on a full stderr pipe once past ~64KB and never replies -- the exact
+  deadlock the drain task must prevent.
+- ``STUB_FAIL_HANDSHAKE=1``: answer ``initialize`` with a JSON-RPC error yet
+  keep running, so the parent's handshake raises while the process stays alive
+  -- exercising the "no orphan on failed init" teardown.
 """
 
 import asyncio
 import json
+import os
 import sys
 from typing import Any
 
 PROTOCOL_VERSION = "2024-11-05"
+
+STDERR_SPEW_BYTES = int(os.environ.get("STUB_STDERR_BYTES", "0"))
+FAIL_HANDSHAKE = os.environ.get("STUB_FAIL_HANDSHAKE") == "1"
 
 
 def _response(req_id: Any, result: dict[str, Any]) -> dict[str, Any]:
@@ -39,6 +53,8 @@ def handle_message(message: dict[str, Any]) -> dict[str, Any] | None:
         return None
 
     if method == "initialize":
+        if FAIL_HANDSHAKE:
+            return _error(req_id, -32000, "handshake refused by stub")
         return _response(
             req_id,
             {
@@ -82,6 +98,16 @@ def handle_message(message: dict[str, Any]) -> dict[str, Any] | None:
     return _error(req_id, -32601, f"Method not found: {method}")
 
 
+def _spew_stderr(total_bytes: int) -> None:
+    """Flood stderr with newline-framed noise to fill the pipe buffer."""
+    chunk = ("x" * 99 + "\n").encode("utf-8")  # 100 bytes per line
+    written = 0
+    while written < total_bytes:
+        sys.stderr.buffer.write(chunk)
+        written += len(chunk)
+    sys.stderr.buffer.flush()
+
+
 async def main() -> None:
     loop = asyncio.get_event_loop()
     reader = asyncio.StreamReader()
@@ -99,6 +125,10 @@ async def main() -> None:
             message = json.loads(stripped)
         except json.JSONDecodeError:
             continue
+        # Spew stderr while "serving" a tool call to reproduce the pipe-buffer
+        # deadlock when the parent fails to drain it.
+        if message.get("method") == "tools/call" and STDERR_SPEW_BYTES > 0:
+            _spew_stderr(STDERR_SPEW_BYTES)
         response = handle_message(message)
         if response is not None:
             sys.stdout.write(json.dumps(response) + "\n")

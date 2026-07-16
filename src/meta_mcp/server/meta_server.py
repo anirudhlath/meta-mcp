@@ -133,6 +133,7 @@ class MetaMCPServer:
         self.config_path = config_path
         self.logger = get_logger(__name__)
         self._running = False
+        self._shutdown_complete = False
         self._shutdown_event = asyncio.Event()
         self._start_time = time.time()
         self._total_requests = 0
@@ -347,9 +348,16 @@ class MetaMCPServer:
         self._shutdown_event.set()
 
     async def shutdown(self) -> None:
-        """Shutdown the server gracefully."""
-        if not self._running:
+        """Shutdown the server gracefully.
+
+        Cleans up whatever components exist regardless of ``_running`` so a
+        server that crashed partway through ``initialize()`` (leaving child
+        processes spawned) is still torn down. Guarded so it is safe to call
+        more than once -- subsequent calls are no-ops.
+        """
+        if self._shutdown_complete:
             return
+        self._shutdown_complete = True
 
         self.logger.info("Shutting down Meta MCP Server")
         self._running = False
