@@ -1,56 +1,61 @@
 # Simple Meta MCP Server Configuration Example
-# This configuration shows the minimal setup needed to run the server
+# Minimal setup demonstrating only real, validated configuration fields.
+# Child MCP servers are usually supplied separately via --mcp-servers-json
+# (Claude Desktop format); the inline `child_servers` list below is optional
+# and shown here for completeness.
 
 server:
   name: "my-meta-mcp-server"
-  host: "127.0.0.1"
+  host: "localhost"
   port: 3456
 
 # Primary strategy for tool selection
 strategy:
   primary: "vector"      # Options: vector, llm, rag
-  fallback: "llm"        # Fallback when primary fails
+  fallback: "vector"     # Fallback when the primary strategy fails
+  vector_threshold: 0.4  # Minimum similarity score for vector routing
   max_tools: 5           # Maximum tools to return per request
 
-# Child MCP servers to manage
+# Optional inline child MCP servers (or pass --mcp-servers-json instead)
 child_servers:
   - name: "filesystem-tools"
     command: ["uvx", "mcp-server-filesystem", "/tmp"]
     enabled: true
-    description: "File system operations"
+    documentation: "docs/tools/filesystem.md"
 
   - name: "web-tools"
     command: ["uvx", "mcp-server-fetch"]
     enabled: true
-    description: "Web scraping and HTTP requests"
 
-# Embedding configuration
+# Embedding configuration (LM Studio primary, local model fallback)
 embeddings:
-  use_lm_studio: true
-  lm_studio_endpoint: "http://localhost:1234"
+  lm_studio_endpoint: "http://localhost:1234/v1"
+  lm_studio_model: "nomic-embed-text-v1.5"
   fallback_model: "all-MiniLM-L6-v2"
 
-# Vector store configuration
+# Vector store configuration (Qdrant)
 vector_store:
-  qdrant_url: "http://localhost:6333"
-  collection_name: "mcp_tools"
+  type: "qdrant"
+  host: "localhost"
+  port: 6333
+  collection_prefix: "meta_mcp"
 
-# LLM configuration for intelligent routing
+# LLM configuration for the `llm` routing strategy
 llm:
-  lm_studio_endpoint: "http://localhost:1234"
-  model_name: "llama-3.2-3b-instruct"
-  temperature: 0.7
-  max_tokens: 500
+  endpoint: "http://localhost:1234/v1"
+  model: "local-model"
+  temperature: 0.3
+  max_tokens: 1000
 
-# RAG configuration
+# RAG configuration for the `rag` routing strategy
 rag:
-  chunk_size: 1000
-  chunk_overlap: 100
+  chunk_size: 500
+  chunk_overlap: 50
   top_k: 3
   score_threshold: 0.7
 
-# Web UI configuration
+# Web UI (Gradio dashboard)
 web_ui:
   enabled: true
-  host: "127.0.0.1"
+  host: "localhost"
   port: 8080

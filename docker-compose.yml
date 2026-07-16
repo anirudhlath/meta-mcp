@@ -19,22 +19,21 @@ services:
       retries: 3
       start_period: 40s
 
-  # Meta MCP Server (uncomment when ready to deploy)
-  # meta-mcp:
-  #   build: .
-  #   ports:
-  #     - "3456:3456"  # MCP server port
-  #     - "8080:8080"  # Web UI port
-  #   volumes:
-  #     - ./config:/app/config
-  #     - ./logs:/app/logs
-  #     - ./docs:/app/docs
-  #   environment:
-  #     - QDRANT_URL=http://qdrant:6333
-  #   depends_on:
-  #     qdrant:
-  #       condition: service_healthy
-  #   restart: unless-stopped
+  # Meta MCP Server dashboard + router.
+  # Uses config/docker.yaml (vector_store.host: qdrant, web_ui bound to 0.0.0.0).
+  meta-mcp:
+    build: .
+    command: ["meta-mcp", "start", "--no-setup", "--config", "/app/config/docker.yaml"]
+    ports:
+      - "8080:8080"  # Web UI / dashboard
+    volumes:
+      - ./config:/app/config
+      - ./logs:/app/logs
+      - ./docs:/app/docs
+    depends_on:
+      qdrant:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   qdrant_storage:

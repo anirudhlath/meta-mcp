@@ -590,7 +590,7 @@ wheels = [
 
 [[package]]
 name = "meta-mcp"
-version = "0.1.2"
+version = "0.2.0"
 source = { editable = "." }
 dependencies = [
     { name = "docker" },
@@ -609,7 +609,6 @@ dependencies = [
     { name = "sentence-transformers" },
     { name = "typer" },
     { name = "uvicorn" },
-    { name = "websockets" },
 ]
 
 [package.optional-dependencies]
@@ -618,10 +617,6 @@ dev = [
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "ruff" },
-]
-web = [
-    { name = "aiofiles" },
-    { name = "jinja2" },
 ]
 
 [package.dev-dependencies]
@@ -637,12 +632,10 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aiofiles", marker = "extra == 'web'", specifier = ">=23.2.0" },
     { name = "docker", specifier = ">=7.0.0" },
     { name = "fastapi", specifier = ">=0.104.0" },
     { name = "gradio", specifier = ">=5.34.0" },
     { name = "httpx", specifier = ">=0.25.0" },
-    { name = "jinja2", marker = "extra == 'web'", specifier = ">=3.1.0" },
     { name = "mcp", specifier = ">=1.0.0" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.7.0" },
     { name = "numpy", specifier = ">=1.24.0" },
@@ -659,9 +652,8 @@ requires-dist = [
     { name = "sentence-transformers", specifier = ">=2.2.2" },
     { name = "typer", specifier = ">=0.9.0" },
     { name = "uvicorn", specifier = ">=0.24.0" },
-    { name = "websockets", specifier = ">=12.0" },
 ]
-provides-extras = ["dev", "web"]
+provides-extras = ["dev"]
 
 [package.metadata.requires-dev]
 dev = [

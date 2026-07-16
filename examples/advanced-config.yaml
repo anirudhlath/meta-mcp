@@ -1,23 +1,26 @@
 # Advanced Meta MCP Server Configuration Example
-# This configuration demonstrates all available options
+# Demonstrates every available configuration field with its real name.
+# Fields are validated against the Pydantic models in
+# src/meta_mcp/config/models.py; unknown fields are rejected (extra="forbid").
 
 server:
   name: "advanced-meta-mcp-server"
-  host: "0.0.0.0"
+  host: "localhost"
   port: 3456
 
 strategy:
-  primary: "rag"
+  primary: "rag"          # Options: vector, llm, rag
   fallback: "vector"
+  vector_threshold: 0.4   # Minimum similarity score for vector routing
   max_tools: 10
 
-# Multiple child servers with documentation
+# Multiple inline child servers with per-server documentation and env vars.
+# (Alternatively, supply these via --mcp-servers-json in Claude Desktop format.)
 child_servers:
   - name: "filesystem-server"
     command: ["uvx", "mcp-server-filesystem", "${HOME}/workspace"]
     enabled: true
-    description: "Advanced file system operations with workspace access"
-    documentation: "docs/filesystem-server.md"
+    documentation: "docs/tools/filesystem.md"
     env:
       WORKSPACE_PATH: "${HOME}/workspace"
       READ_ONLY: "false"
@@ -25,8 +28,7 @@ child_servers:
   - name: "database-server"
     command: ["python", "-m", "mcp_database_server", "--db-path", "${DB_PATH}"]
     enabled: true
-    description: "Database operations and queries"
-    documentation: "docs/database-server.md"
+    documentation: "docs/tools/database.md"
     env:
       DB_PATH: "/app/data/database.db"
       MAX_CONNECTIONS: "10"
@@ -34,79 +36,61 @@ child_servers:
   - name: "api-server"
     command: ["uvx", "mcp-server-fetch"]
     enabled: true
-    description: "HTTP requests and API interactions"
-    documentation: "docs/api-server.md"
-    env:
-      RATE_LIMIT: "100"
-      TIMEOUT: "30"
+    documentation: "docs/tools/api.md"
 
   - name: "git-server"
     command: ["uvx", "mcp-server-git", "--repo-path", "${REPO_PATH}"]
-    enabled: false  # Disabled by default
-    description: "Git repository operations"
-    documentation: "docs/git-server.md"
+    enabled: false          # Disabled by default
+    documentation: "docs/tools/git.md"
     env:
       REPO_PATH: "/app/repos"
-      BRANCH_PROTECTION: "true"
 
-# Advanced embedding configuration
+# Embedding configuration (LM Studio primary, local model fallback)
 embeddings:
-  use_lm_studio: true
-  lm_studio_endpoint: "http://localhost:1234"
-  model_name: "nomic-embed-text"
-  api_key: "${LM_STUDIO_API_KEY}"  # Optional API key
+  # LM Studio OpenAI-compatible base; the loader appends /v1/embeddings.
+  lm_studio_endpoint: "http://localhost:1234/v1"
+  lm_studio_model: "nomic-embed-text-v1.5"
   fallback_model: "all-mpnet-base-v2"
   batch_size: 32
-  cache_size: 1000
-  timeout_seconds: 30
+  cache_dir: "./embedding-models"
 
-# Vector store with custom settings
+# Vector store (Qdrant). Use host+port, or set `url` to override both.
 vector_store:
-  qdrant_url: "http://localhost:6333"
-  collection_name: "advanced_mcp_tools"
-  vector_size: 768
-  distance_metric: "cosine"
-  create_index: true
-  timeout_seconds: 10
+  type: "qdrant"
+  host: "localhost"
+  port: 6333
+  collection_prefix: "advanced_meta_mcp"
+  # url: "http://localhost:6333"
 
-# LLM with advanced settings
+# LLM used by the `llm` and `rag` routing strategies
 llm:
-  lm_studio_endpoint: "http://localhost:1234"
-  model_name: "llama-3.2-7b-instruct"
-  api_key: "${LM_STUDIO_API_KEY}"
+  endpoint: "http://localhost:1234/v1"
+  model: "local-model"
+  # api_key: "${LLM_API_KEY}"   # Only if your endpoint requires it
   temperature: 0.3
   max_tokens: 1000
-  top_p: 0.9
-  frequency_penalty: 0.1
-  presence_penalty: 0.1
-  timeout_seconds: 60
 
-# RAG with comprehensive settings
+# RAG pipeline settings
 rag:
   chunk_size: 800
   chunk_overlap: 100
   top_k: 5
   score_threshold: 0.6
   include_examples: true
-  max_context_length: 4000
-  rerank_results: true
 
-# Web UI with security features
+# Web UI (Gradio dashboard) with optional basic auth
 web_ui:
   enabled: true
-  host: "0.0.0.0"
+  host: "localhost"
   port: 8080
-  cors_origins:
-    - "http://localhost:3000"
-    - "https://my-dashboard.example.com"
-  auth_enabled: false  # Basic auth disabled for now
-  api_key_required: false
-  rate_limit: 100  # requests per minute
+  auth_enabled: false
+  # username: "admin"
+  # password: "${ADMIN_PASSWORD}"
 
 # Logging configuration
 logging:
   level: "INFO"
-  format: "structured"
-  file_path: "/app/logs/meta-mcp.log"
-  rotate_size: "10MB"
+  file: "./logs/meta-server.log"
   max_files: 5
+  max_size_mb: 10
+  console: true
