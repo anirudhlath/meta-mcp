@@ -7,7 +7,7 @@ from typing import Any
 
 from ..child_servers.manager import ChildServerManager
 from ..config.models import MetaMCPConfig, Tool
-from ..embeddings.service import EmbeddingService
+from ..embeddings.service import DEFAULT_EMBEDDING_DIMENSION, EmbeddingService
 from ..llm.lm_studio_client import LMStudioClient
 from ..rag.pipeline import RAGPipeline
 from ..routing.base import SelectionContext
@@ -151,7 +151,7 @@ class MetaMCPServer:
         # State
         self.available_tools: list[Tool] = []
 
-    async def initialize(self) -> None:
+    async def initialize(self, embed_tools: bool = True) -> None:
         """Initialize all server components resiliently.
 
         Failures of the embedding service, vector store, LLM client or RAG
@@ -159,6 +159,12 @@ class MetaMCPServer:
         the server still comes up and exposes its child tools. Only the child
         manager and tool discovery are essential to the north-bound surface;
         everything else degrades gracefully.
+
+        Args:
+            embed_tools: When ``False``, tool discovery still runs but the
+                one-shot embed+upsert of every tool is skipped. Used by
+                ``regenerate-embeddings``, which owns the (single) embed pass
+                itself and would otherwise pay for embedding every tool twice.
         """
         self.logger.info("Initializing Meta MCP Server")
 
@@ -180,12 +186,13 @@ class MetaMCPServer:
                 self.embedding_service is not None
                 and self.embedding_service.embedding_dimension is not None
             ):
-                embedding_dimension = self.embedding_service.embedding_dimension
+                embedding_dimension = self.embedding_service.resolve_dimension()
             else:
-                embedding_dimension = 384
+                embedding_dimension = DEFAULT_EMBEDDING_DIMENSION
                 self.logger.warning(
                     "Embedding service unavailable or dimension unknown; "
-                    "defaulting vector store to 384 dimensions",
+                    f"defaulting vector store to {DEFAULT_EMBEDDING_DIMENSION} "
+                    "dimensions",
                 )
             await self.vector_store.initialize(embedding_dimension)
         except Exception as e:
@@ -250,7 +257,7 @@ class MetaMCPServer:
             self.logger.warning("Child server manager failed", error=str(e))
 
         # Update available tools and their embeddings
-        await self._update_available_tools()
+        await self._update_available_tools(embed_tools=embed_tools)
 
         # Web interface (never fatal)
         if self.config.web_ui.enabled:
@@ -266,8 +273,14 @@ class MetaMCPServer:
         self._running = True
         self.logger.info("Meta MCP Server initialized successfully")
 
-    async def _update_available_tools(self) -> None:
-        """Update available tools from child servers and generate embeddings."""
+    async def _update_available_tools(self, embed_tools: bool = True) -> None:
+        """Update available tools from child servers and generate embeddings.
+
+        Args:
+            embed_tools: When ``False``, tools are still discovered from the
+                child servers but the vector router's ``update_tool_embeddings``
+                call is skipped, so no embeddings are computed or upserted here.
+        """
         if not self.child_manager:
             return
 
@@ -276,7 +289,11 @@ class MetaMCPServer:
             self.available_tools = await self.child_manager.get_all_tools()
 
             # Update embeddings for vector search
-            if self.routing_engine and "vector" in self.routing_engine.routers:
+            if (
+                embed_tools
+                and self.routing_engine
+                and "vector" in self.routing_engine.routers
+            ):
                 vector_router = self.routing_engine.routers["vector"]
                 await vector_router.update_tool_embeddings(self.available_tools)
 

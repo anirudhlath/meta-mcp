@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 
+from ..embeddings.service import lm_studio_root
 from ..utils.logging import get_logger
 
 
@@ -20,19 +21,13 @@ class DependencyChecker:
 
     @staticmethod
     def _normalize_base_url(endpoint: str) -> str:
-        """Strip an OpenAI-style `/v1` or `/v1/embeddings` suffix.
+        """Strip an OpenAI-style `/v1` or `/v1/embeddings` suffix to the root.
 
-        `endpoint.rstrip("/v1")` strips a *character set* (any of "/", "v",
-        "1"), not the literal substring, mangling hosts like
-        `http://host:8081/v1` into `http://host:808`. This strips exact
-        suffixes instead, normalizing trailing slashes between each step so
-        `.../v1/`, `.../v1/embeddings`, and `.../v1/embeddings/` all resolve
-        to the same root.
+        Delegates to the shared :func:`lm_studio_root` primitive so this and
+        the embeddings service can't drift on the accepted endpoint shapes.
+        Connectivity/model probes append their own ``/v1/models`` to the root.
         """
-        base = endpoint.rstrip("/")
-        base = base.removesuffix("/embeddings").rstrip("/")
-        base = base.removesuffix("/v1").rstrip("/")
-        return base
+        return lm_studio_root(endpoint)
 
     async def check_python_packages(self) -> list[str]:
         """Check for required Python packages.

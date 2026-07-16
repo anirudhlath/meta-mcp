@@ -137,6 +137,9 @@ class _FakeEmbeddingService:
     async def clear_cache(self) -> None:
         self.clear_cache_called = True
 
+    def resolve_dimension(self) -> int:
+        return self.embedding_dimension or 384
+
 
 class _FakeVectorStore:
     def __init__(self) -> None:
@@ -174,7 +177,8 @@ class _FakeMetaMCPServer:
         self.vector_store = self._vector_store
         return self
 
-    async def initialize(self) -> None:
+    async def initialize(self, embed_tools: bool = True) -> None:
+        self.initialize_embed_tools = embed_tools
         return None
 
     async def shutdown(self) -> None:
@@ -214,6 +218,9 @@ def test_regenerate_embeddings_runs_end_to_end_without_attribute_errors(
     assert result.exit_code == 0, result.output
     assert "Regeneration failed" not in result.output
     assert fake.shutdown_called is True
+    # The command owns the single embed pass, so it must ask initialize() to
+    # skip its own eager embed+upsert.
+    assert fake.initialize_embed_tools is False
     vector_router = fake.routing_engine.routers["vector"]
     assert len(vector_router.update_calls) == 1
     assert len(vector_router.update_calls[0]) == 1

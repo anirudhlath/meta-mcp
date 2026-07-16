@@ -9,6 +9,7 @@ from qdrant_client.http import models
 from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
 
 from ..config.models import MetaMCPConfig, Tool
+from ..embeddings.service import DEFAULT_EMBEDDING_DIMENSION
 from ..utils.logging import get_logger
 
 
@@ -41,7 +42,9 @@ class QdrantVectorStore:
         return str(uuid.uuid5(uuid.NAMESPACE_URL, tool_id))
 
     async def initialize(
-        self, dimension: int = 384, create_if_missing: bool = True
+        self,
+        dimension: int = DEFAULT_EMBEDDING_DIMENSION,
+        create_if_missing: bool = True,
     ) -> None:
         """Initialize Qdrant client and create collections.
 

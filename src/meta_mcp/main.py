@@ -12,6 +12,7 @@ from rich.console import Console
 
 from .config.loader import load_config
 from .config.models import MetaMCPConfig
+from .embeddings.service import DEFAULT_EMBEDDING_DIMENSION
 from .health.checker import HealthChecker
 from .server.mcp_stdio import MCPStdioServer
 from .server.meta_server import MetaMCPServer
@@ -23,6 +24,46 @@ app = typer.Typer(
     help="Intelligent MCP router with automatic tool selection. Run 'meta-mcp' for automatic setup.",
     no_args_is_help=False,  # Changed to allow no-args execution
 )
+
+
+def _load_config_or_exit(
+    config: str | None,
+    mcp_servers_json: str | None,
+    error_console: Console,
+) -> MetaMCPConfig:
+    """Load configuration, or print the error and exit non-zero on failure.
+
+    Args:
+        config: Path to the main configuration file (or ``None``).
+        mcp_servers_json: Path to an mcp-servers.json file (or ``None``).
+        error_console: Console the error is printed to -- the module-level
+            (stdout) console for the dashboard paths, or the stderr console on
+            the ``serve`` stdio path where stdout is reserved for JSON-RPC.
+    """
+    try:
+        return load_config(config, mcp_servers_json)
+    except Exception as e:
+        error_console.print(f"[red]Error loading configuration: {e}[/red]")
+        sys.exit(1)
+
+
+def _apply_cli_overrides(
+    server_config: MetaMCPConfig,
+    *,
+    host: str | None,
+    port: int | None,
+    log_level: str | None,
+    web_ui: bool,
+) -> None:
+    """Overlay CLI options onto a loaded config; only provided values win."""
+    if host:
+        server_config.server.host = host
+    if port:
+        server_config.server.port = port
+    if log_level:
+        server_config.logging.level = log_level.upper()
+    if web_ui:
+        server_config.web_ui.enabled = True
 
 
 @app.command("run")
@@ -62,21 +103,16 @@ def run_server(
     """Start the Meta MCP Server."""
 
     # Load configuration
-    try:
-        server_config = load_config(config, mcp_servers_json)
-    except Exception as e:
-        console.print(f"[red]Error loading configuration: {e}[/red]")
-        sys.exit(1)
+    server_config = _load_config_or_exit(config, mcp_servers_json, console)
 
     # Override config with CLI arguments
-    if host:
-        server_config.server.host = host
-    if port:
-        server_config.server.port = port
-    if log_level:
-        server_config.logging.level = log_level.upper()
-    if web_ui:
-        server_config.web_ui.enabled = True
+    _apply_cli_overrides(
+        server_config,
+        host=host,
+        port=port,
+        log_level=log_level,
+        web_ui=web_ui,
+    )
 
     # Setup logging
     setup_logging(server_config.logging)
@@ -221,8 +257,13 @@ def regenerate_embeddings(
             server_config = load_config(config, mcp_servers_json)
             server = MetaMCPServer(server_config, config)
 
-            # Initialize server components (also populates available_tools)
-            await server.initialize()
+            # Initialize server components (populates available_tools via tool
+            # discovery). embed_tools=False skips initialize()'s own eager
+            # embed+upsert of every tool: this command owns the single embed
+            # pass below, so letting initialize() do it too would embed (and,
+            # under --force which then recreates the collection, discard)
+            # every tool twice.
+            await server.initialize(embed_tools=False)
 
             # Get all available tools discovered from child servers
             tools = list(server.available_tools)
@@ -249,9 +290,9 @@ def regenerate_embeddings(
                         server.embedding_service is not None
                         and server.embedding_service.embedding_dimension is not None
                     ):
-                        dimension = server.embedding_service.embedding_dimension
+                        dimension = server.embedding_service.resolve_dimension()
                     else:
-                        dimension = 384
+                        dimension = DEFAULT_EMBEDDING_DIMENSION
                     await server.vector_store.recreate_tools_collection(dimension)
                     console.print(
                         f"Recreated tools collection at {dimension} dimensions"
@@ -263,17 +304,18 @@ def regenerate_embeddings(
                 if server.routing_engine
                 else None
             )
-            store_ok: bool | None = None
-            if vector_router is not None:
-                store_ok = await vector_router.update_tool_embeddings(tools)
-
-            await server.shutdown()
 
             if vector_router is None:
+                await server.shutdown()
                 console.print(
                     "[red]✗ Current router doesn't support embedding updates[/red]"
                 )
-            elif store_ok:
+                return
+
+            store_ok = await vector_router.update_tool_embeddings(tools)
+            await server.shutdown()
+
+            if store_ok:
                 console.print(
                     f"[green]✓ Successfully regenerated embeddings for {len(tools)} tools[/green]"
                 )
@@ -517,21 +559,16 @@ def _start_server(
             console.print("[yellow]Continuing without full setup...[/yellow]")
 
     # Load configuration
-    try:
-        server_config = load_config(config, mcp_servers_json)
-    except Exception as e:
-        console.print(f"[red]Error loading configuration: {e}[/red]")
-        sys.exit(1)
+    server_config = _load_config_or_exit(config, mcp_servers_json, console)
 
     # Override config with CLI arguments
-    if host:
-        server_config.server.host = host
-    if port:
-        server_config.server.port = port
-    if log_level:
-        server_config.logging.level = log_level.upper()
-    if web_ui:
-        server_config.web_ui.enabled = True
+    _apply_cli_overrides(
+        server_config,
+        host=host,
+        port=port,
+        log_level=log_level,
+        web_ui=web_ui,
+    )
 
     # Setup logging
     setup_logging(server_config.logging)
@@ -581,7 +618,7 @@ def start(
         "--port",
         help="Server port",
     ),
-    log_level: str | None = typer.Option(
+    log_level: str = typer.Option(
         "INFO",
         "--log-level",
         help="Log level (DEBUG, INFO, WARNING, ERROR)",
@@ -599,7 +636,7 @@ def start(
         web_ui=web_ui,
         host=host,
         port=port,
-        log_level=log_level or "INFO",
+        log_level=log_level,
         setup=setup,
     )
 
@@ -625,14 +662,9 @@ def _serve_stdio(
             err_console.print("[yellow]Continuing without full setup...[/yellow]")
 
     # Load configuration
-    try:
-        server_config = load_config(config, mcp_servers_json)
-    except Exception as e:
-        err_console.print(f"[red]Error loading configuration: {e}[/red]")
-        sys.exit(1)
+    server_config = _load_config_or_exit(config, mcp_servers_json, err_console)
 
-    if log_level:
-        server_config.logging.level = log_level.upper()
+    server_config.logging.level = log_level.upper()
 
     # Console logs must go to stderr; file logging is unchanged.
     setup_logging(server_config.logging, console_stderr=True)
@@ -704,7 +736,7 @@ def serve(
     _serve_stdio(
         config=config,
         mcp_servers_json=mcp_servers_json,
-        log_level=log_level or "INFO",
+        log_level=log_level,
         setup=setup,
     )
 

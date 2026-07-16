@@ -11,6 +11,47 @@ from meta_mcp.health.checker import HealthChecker, HealthStatus
 from meta_mcp.health.dependency_checker import DependencyChecker
 
 
+class _RecordingResponse:
+    """A fake httpx response: always 200, with an optional JSON payload."""
+
+    status_code = 200
+
+    def __init__(self, json_payload: dict | None = None) -> None:
+        self._json_payload = json_payload
+
+    def json(self) -> dict:
+        assert self._json_payload is not None, "no JSON payload configured"
+        return self._json_payload
+
+
+class _RecordingClient:
+    """Fake httpx.AsyncClient that records GET URLs and returns 200 responses.
+
+    Shared by the LM Studio probe tests: `check_lm_studio_connectivity`
+    (ignores the body) and `get_available_models` (reads `.json()`) exercise
+    the same async-context-manager + `.get()` shape, differing only in whether
+    a JSON payload is needed.
+    """
+
+    def __init__(
+        self, requested_urls: list[str], json_payload: dict | None = None
+    ) -> None:
+        self._requested_urls = requested_urls
+        self._json_payload = json_payload
+
+    async def __aenter__(self) -> "_RecordingClient":
+        return self
+
+    async def __aexit__(self, *args: object) -> bool:
+        return False
+
+    async def get(
+        self, url: str, *args: object, **kwargs: object
+    ) -> _RecordingResponse:
+        self._requested_urls.append(url)
+        return _RecordingResponse(self._json_payload)
+
+
 @pytest.fixture
 def health_checker():
     """Create health checker instance."""
@@ -302,21 +343,7 @@ class TestLMStudioEndpointNormalization:
         checker = DependencyChecker()
         requested_urls: list[str] = []
 
-        class FakeResponse:
-            status_code = 200
-
-        class FakeClient:
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *args):
-                return False
-
-            async def get(self, url, *args, **kwargs):
-                requested_urls.append(url)
-                return FakeResponse()
-
-        with patch("httpx.AsyncClient", return_value=FakeClient()):
+        with patch("httpx.AsyncClient", return_value=_RecordingClient(requested_urls)):
             healthy = await checker.check_lm_studio_connectivity("http://host:8081/v1")
 
         assert healthy is True
@@ -327,24 +354,12 @@ class TestLMStudioEndpointNormalization:
         checker = DependencyChecker()
         requested_urls: list[str] = []
 
-        class FakeResponse:
-            status_code = 200
-
-            def json(self):
-                return {"data": [{"id": "some-model"}]}
-
-        class FakeClient:
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *args):
-                return False
-
-            async def get(self, url, *args, **kwargs):
-                requested_urls.append(url)
-                return FakeResponse()
-
-        with patch("httpx.AsyncClient", return_value=FakeClient()):
+        with patch(
+            "httpx.AsyncClient",
+            return_value=_RecordingClient(
+                requested_urls, json_payload={"data": [{"id": "some-model"}]}
+            ),
+        ):
             models = await checker.get_available_models(
                 "http://host:8081/v1/embeddings"
             )

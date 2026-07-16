@@ -17,6 +17,39 @@ from ..utils.logging import get_logger
 # instead of silently resurfacing after an upgrade.
 CACHE_KEY_VERSION = 2
 
+# Single source of truth for the vector dimension to fall back to when the
+# active embedding backend's real dimension isn't known (service unavailable
+# or not yet probed). Both the vector store default and the callers that size
+# collections derive from this one constant.
+DEFAULT_EMBEDDING_DIMENSION = 384
+
+
+def lm_studio_root(endpoint: str) -> str:
+    """Strip an LM Studio endpoint down to its scheme://host[:port] root.
+
+    Removes a trailing OpenAI-style ``/v1`` or ``/v1/embeddings`` suffix (with
+    or without trailing slashes) so callers can append their own path -- the
+    embeddings service appends ``/v1/embeddings`` and the dependency checker
+    appends ``/v1/models``. One shared primitive keeps those two from drifting.
+
+    ``endpoint.rstrip("/v1")`` would strip a *character set* (any of "/", "v",
+    "1"), mangling hosts like ``http://host:8081/v1`` into ``http://host:808``;
+    this strips exact suffixes instead, normalizing trailing slashes between
+    each step so ``.../v1``, ``.../v1/``, ``.../v1/embeddings`` and
+    ``.../v1/embeddings/`` all resolve to the same root.
+
+    Args:
+        endpoint: Configured LM Studio endpoint.
+
+    Returns:
+        The endpoint's root with any OpenAI-style ``/v1[/embeddings]`` suffix
+        removed.
+    """
+    base = endpoint.rstrip("/")
+    base = base.removesuffix("/embeddings").rstrip("/")
+    base = base.removesuffix("/v1").rstrip("/")
+    return base
+
 
 class EmbeddingService:
     """Unified embedding service with multiple backends."""
@@ -46,12 +79,16 @@ class EmbeddingService:
         Returns:
             The fully-qualified embeddings URL to POST to.
         """
-        normalized = endpoint.rstrip("/")
-        if normalized.endswith("/v1/embeddings"):
-            normalized = normalized[: -len("/embeddings")]
-        if not normalized.endswith("/v1"):
-            normalized = f"{normalized}/v1"
-        return f"{normalized}/embeddings"
+        return f"{lm_studio_root(endpoint)}/v1/embeddings"
+
+    def resolve_dimension(self) -> int:
+        """Return the active embedding dimension, or the default if unknown.
+
+        Callers that hold a live service use this instead of reaching for the
+        module-level ``DEFAULT_EMBEDDING_DIMENSION`` directly, so the fallback
+        value lives in exactly one place.
+        """
+        return self.embedding_dimension or DEFAULT_EMBEDDING_DIMENSION
 
     async def initialize(self) -> None:
         """Initialize the embedding service with fallback strategy."""
