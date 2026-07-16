@@ -23,20 +23,33 @@ class QdrantVectorStore:
         self.docs_collection = f"{self.config.collection_prefix}_docs"
 
     @staticmethod
-    def _get_tool_point_id(tool_id: str) -> int:
-        """Generate a valid Qdrant point ID from tool ID.
+    def _get_tool_point_id(tool_id: str) -> str:
+        """Generate a deterministic Qdrant point ID from a tool ID.
+
+        Uses ``uuid5`` (namespace + name) rather than Python's built-in
+        ``hash()``, which is salted per-process (``PYTHONHASHSEED``) and
+        therefore produced a *different* id for the same tool on every
+        restart -- silently duplicating points instead of upserting over
+        the previous one.
 
         Args:
             tool_id: Tool identifier string.
 
         Returns:
-            Positive integer suitable for use as Qdrant point ID.
+            Deterministic UUID string suitable for use as a Qdrant point ID.
         """
-        return abs(hash(tool_id))
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, tool_id))
 
-    async def initialize(self) -> None:
-        """Initialize Qdrant client and create collections."""
-        self.logger.info("Initializing Qdrant vector store")
+    async def initialize(self, dimension: int = 384) -> None:
+        """Initialize Qdrant client and create collections.
+
+        Args:
+            dimension: Vector size for the tools/docs collections, taken
+                from the active embedding backend's ``embedding_dimension``.
+                Defaults to 384 (the previous hardcoded value) when the
+                caller doesn't know the active embedding dimension.
+        """
+        self.logger.info("Initializing Qdrant vector store", dimension=dimension)
 
         try:
             # Create client
@@ -52,7 +65,7 @@ class QdrantVectorStore:
             await self._test_connection()
 
             # Create collections if they don't exist
-            await self._ensure_collections()
+            await self._ensure_collections(dimension)
 
             self.logger.info(
                 "Qdrant vector store initialized",
@@ -60,6 +73,7 @@ class QdrantVectorStore:
                 port=self.config.port,
                 tools_collection=self.tools_collection,
                 docs_collection=self.docs_collection,
+                dimension=dimension,
             )
 
         except Exception as e:
@@ -77,16 +91,60 @@ class QdrantVectorStore:
             f"Qdrant connection successful, found {len(collections.collections)} collections"
         )
 
-    async def _ensure_collections(self) -> None:
-        """Create collections if they don't exist."""
+    @staticmethod
+    def _existing_vector_size(collection_info: Any) -> int | None:
+        """Extract the configured vector size from a ``get_collection`` result.
+
+        Handles both the unnamed single-vector config this store creates
+        (``VectorParams`` directly) and, defensively, a named-vectors config
+        with exactly one entry.
+
+        Args:
+            collection_info: Result of ``QdrantClient.get_collection``.
+
+        Returns:
+            The configured vector size, or ``None`` if it can't be
+            determined unambiguously.
+        """
+        vectors = collection_info.config.params.vectors
+        if isinstance(vectors, dict):
+            sizes = {v.size for v in vectors.values()}
+            return sizes.pop() if len(sizes) == 1 else None
+        return vectors.size
+
+    async def _ensure_collections(self, vector_size: int) -> None:
+        """Create collections if they don't exist.
+
+        Args:
+            vector_size: Vector size to use for newly-created collections.
+                An *existing* collection is never recreated automatically --
+                if its configured size doesn't match, a warning is logged
+                telling the operator to run
+                ``meta-mcp regenerate-embeddings --force``.
+        """
         client = self.client
         if client is None:
             raise RuntimeError("Qdrant client is not initialized")
 
-        def create_collection_if_not_exists(collection_name: str, vector_size: int):
+        def create_collection_if_not_exists(collection_name: str) -> None:
             try:
-                client.get_collection(collection_name)
-                self.logger.debug(f"Collection {collection_name} already exists")
+                info = client.get_collection(collection_name)
+                existing_size = self._existing_vector_size(info)
+                if existing_size is not None and existing_size != vector_size:
+                    self.logger.warning(
+                        f"Collection {collection_name} has vector size "
+                        f"{existing_size}, but the active embedding model "
+                        f"produces {vector_size}-dim vectors. Searches and "
+                        "upserts against this collection will fail or "
+                        "silently misbehave. Run "
+                        "`meta-mcp regenerate-embeddings --force` to rebuild "
+                        "it with the correct dimension.",
+                        collection=collection_name,
+                        existing_size=existing_size,
+                        active_size=vector_size,
+                    )
+                else:
+                    self.logger.debug(f"Collection {collection_name} already exists")
             except (ResponseHandlingException, UnexpectedResponse) as e:
                 # Collection doesn't exist, create it
                 if "doesn't exist" in str(e) or "Not found" in str(e):
@@ -102,15 +160,14 @@ class QdrantVectorStore:
                     # Re-raise if it's a different error
                     raise
 
-        # Create collections with default vector sizes
         # Tools collection (for tool embeddings)
         await asyncio.get_event_loop().run_in_executor(
-            None, create_collection_if_not_exists, self.tools_collection, 384
+            None, create_collection_if_not_exists, self.tools_collection
         )
 
         # Documents collection (for RAG documentation)
         await asyncio.get_event_loop().run_in_executor(
-            None, create_collection_if_not_exists, self.docs_collection, 384
+            None, create_collection_if_not_exists, self.docs_collection
         )
 
     async def store_tool_embeddings(self, tools: list[Tool]) -> None:

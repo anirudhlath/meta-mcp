@@ -172,10 +172,22 @@ class MetaMCPServer:
                 "Embedding service unavailable; continuing without it", error=str(e)
             )
 
-        # Vector store
+        # Vector store -- collection vector size must match whatever the
+        # embedding service actually produces, not a hardcoded default.
         try:
             self.vector_store = QdrantVectorStore(self.config)
-            await self.vector_store.initialize()
+            if (
+                self.embedding_service is not None
+                and self.embedding_service.embedding_dimension is not None
+            ):
+                embedding_dimension = self.embedding_service.embedding_dimension
+            else:
+                embedding_dimension = 384
+                self.logger.warning(
+                    "Embedding service unavailable or dimension unknown; "
+                    "defaulting vector store to 384 dimensions",
+                )
+            await self.vector_store.initialize(embedding_dimension)
         except Exception as e:
             self.vector_store = None
             self.logger.warning(

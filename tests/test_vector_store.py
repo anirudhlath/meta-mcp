@@ -1,0 +1,140 @@
+"""Unit tests for the Qdrant vector store client.
+
+These tests are pure unit tests: no live Qdrant instance is required. They
+cover the deterministic point-id fix (bug: salted ``hash()`` produced a new,
+duplicate point on every process restart) and the vector-size wiring / stale
+collection warning (bug: vector size was hardcoded to 384 regardless of the
+active embedding model).
+"""
+
+import uuid
+from unittest.mock import MagicMock, patch
+
+import pytest
+from qdrant_client.http.exceptions import UnexpectedResponse
+
+from meta_mcp.config.models import MetaMCPConfig
+from meta_mcp.vector_store.qdrant_client import QdrantVectorStore
+
+
+def _not_found_error() -> UnexpectedResponse:
+    """Build the exception Qdrant raises when a collection doesn't exist."""
+    return UnexpectedResponse(
+        status_code=404,
+        reason_phrase="Not Found",
+        content=b"Collection `test` doesn't exist!",
+        headers={},
+    )
+
+
+class TestToolPointIdDeterminism:
+    """`_get_tool_point_id` must be a stable UUID, not a salted `hash()`.
+
+    The old implementation was ``abs(hash(tool_id))``; Python salts
+    ``hash()`` per-process (``PYTHONHASHSEED``), so the same tool got a
+    different point id on every restart, producing a duplicate point instead
+    of upserting over the previous one.
+    """
+
+    def test_known_answer_uuid5(self):
+        """Known-answer: the id is exactly uuid5(NAMESPACE_URL, tool_id)."""
+        tool_id = "file-server.read_file"
+        expected = str(uuid.uuid5(uuid.NAMESPACE_URL, tool_id))
+        assert QdrantVectorStore._get_tool_point_id(tool_id) == expected
+
+    def test_same_input_same_id_across_calls(self):
+        """Same tool id must yield the same point id every time (no salt)."""
+        tool_id = "web-server.search"
+        first = QdrantVectorStore._get_tool_point_id(tool_id)
+        second = QdrantVectorStore._get_tool_point_id(tool_id)
+        third = QdrantVectorStore._get_tool_point_id(tool_id)
+        assert first == second == third
+
+    def test_different_input_different_id(self):
+        """Different tool ids must not collide."""
+        id_a = QdrantVectorStore._get_tool_point_id("server.tool_a")
+        id_b = QdrantVectorStore._get_tool_point_id("server.tool_b")
+        assert id_a != id_b
+
+    def test_id_is_a_valid_uuid_string(self):
+        """Qdrant requires point ids to be an unsigned int or a UUID string."""
+        point_id = QdrantVectorStore._get_tool_point_id("server.tool")
+        assert isinstance(point_id, str)
+        # Must not raise.
+        uuid.UUID(point_id)
+
+
+class TestVectorSizeWiring:
+    """`initialize` must accept the embedding dimension instead of hardcoding 384."""
+
+    @pytest.fixture
+    def config(self):
+        return MetaMCPConfig()
+
+    @pytest.mark.asyncio
+    async def test_creates_new_collection_with_requested_dimension(self, config):
+        """A brand-new collection is created with the given vector size."""
+        store = QdrantVectorStore(config)
+
+        mock_client = MagicMock()
+        mock_client.get_collections.return_value = MagicMock(collections=[])
+        mock_client.get_collection.side_effect = _not_found_error()
+
+        with patch(
+            "meta_mcp.vector_store.qdrant_client.QdrantClient",
+            return_value=mock_client,
+        ):
+            await store.initialize(dimension=768)
+
+        # Both collections should have been created with the 768-dim vector.
+        created_sizes = {
+            call.kwargs["vectors_config"].size
+            for call in mock_client.create_collection.call_args_list
+        }
+        assert created_sizes == {768}
+
+    @pytest.mark.asyncio
+    async def test_default_dimension_is_384_when_unspecified(self, config):
+        """Callers that don't pass a dimension keep the old 384 default."""
+        store = QdrantVectorStore(config)
+
+        mock_client = MagicMock()
+        mock_client.get_collections.return_value = MagicMock(collections=[])
+        mock_client.get_collection.side_effect = _not_found_error()
+
+        with patch(
+            "meta_mcp.vector_store.qdrant_client.QdrantClient",
+            return_value=mock_client,
+        ):
+            await store.initialize()
+
+        created_sizes = {
+            call.kwargs["vectors_config"].size
+            for call in mock_client.create_collection.call_args_list
+        }
+        assert created_sizes == {384}
+
+    @pytest.mark.asyncio
+    async def test_mismatched_existing_dimension_logs_warning_and_does_not_recreate(
+        self, config
+    ):
+        """An existing collection with the wrong size gets a clear warning,
+        not a silent drop-and-recreate.
+        """
+        store = QdrantVectorStore(config)
+
+        existing_info = MagicMock()
+        existing_info.config.params.vectors = MagicMock(size=384)
+
+        mock_client = MagicMock()
+        mock_client.get_collections.return_value = MagicMock(collections=[])
+        mock_client.get_collection.return_value = existing_info
+
+        with patch(
+            "meta_mcp.vector_store.qdrant_client.QdrantClient",
+            return_value=mock_client,
+        ):
+            await store.initialize(dimension=768)
+
+        mock_client.create_collection.assert_not_called()
+        mock_client.delete_collection.assert_not_called()

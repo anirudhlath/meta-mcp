@@ -19,10 +19,33 @@ class EmbeddingService:
         self.config = config.embeddings
         self.logger = get_logger(__name__)
         self.lm_studio_client: httpx.AsyncClient | None = None
+        self._lm_studio_url: str | None = None
         self.sentence_transformer_model: Any | None = None
+        self.embedding_dimension: int | None = None
         self._cache: dict[str, list[float]] = {}
         self._cache_dir = Path(self.config.cache_dir)
         self._cache_file = self._cache_dir / "embeddings_cache.pkl"
+
+    @staticmethod
+    def normalize_lm_studio_url(endpoint: str) -> str:
+        """Normalize an LM Studio endpoint to the full embeddings URL.
+
+        Accepts endpoints ending in ``/v1``, ``/v1/`` or ``/v1/embeddings``
+        (with or without a trailing slash) and always returns
+        ``{root}/v1/embeddings``.
+
+        Args:
+            endpoint: Configured LM Studio endpoint.
+
+        Returns:
+            The fully-qualified embeddings URL to POST to.
+        """
+        normalized = endpoint.rstrip("/")
+        if normalized.endswith("/v1/embeddings"):
+            normalized = normalized[: -len("/embeddings")]
+        if not normalized.endswith("/v1"):
+            normalized = f"{normalized}/v1"
+        return f"{normalized}/embeddings"
 
     async def initialize(self) -> None:
         """Initialize the embedding service with fallback strategy."""
@@ -43,6 +66,7 @@ class EmbeddingService:
             "Embedding service initialized",
             lm_studio_available=self.lm_studio_client is not None,
             fallback_model=self.config.fallback_model,
+            embedding_dimension=self.embedding_dimension,
             cache_size=len(self._cache),
         )
 
@@ -52,15 +76,14 @@ class EmbeddingService:
         if not endpoint:
             return
 
+        url = self.normalize_lm_studio_url(endpoint)
+
         try:
-            self.lm_studio_client = httpx.AsyncClient(
-                base_url=endpoint.rstrip("/"),
-                timeout=30.0,
-            )
+            self.lm_studio_client = httpx.AsyncClient(timeout=30.0)
 
             # Test connection with a simple embedding request
             test_response = await self.lm_studio_client.post(
-                "/embeddings",
+                url,
                 json={
                     "input": "test",
                     "model": self.config.lm_studio_model,
@@ -68,7 +91,14 @@ class EmbeddingService:
             )
 
             if test_response.status_code == 200:
-                self.logger.info("LM Studio embedding service connected successfully")
+                data = test_response.json()
+                embedding = data["data"][0]["embedding"]
+                self._lm_studio_url = url
+                self.embedding_dimension = len(embedding)
+                self.logger.info(
+                    "LM Studio embedding service connected successfully",
+                    dimension=self.embedding_dimension,
+                )
             else:
                 raise httpx.HTTPError(f"HTTP {test_response.status_code}")
 
@@ -81,6 +111,7 @@ class EmbeddingService:
             if self.lm_studio_client:
                 await self.lm_studio_client.aclose()
                 self.lm_studio_client = None
+            self._lm_studio_url = None
 
     async def _initialize_sentence_transformers(self) -> None:
         """Initialize sentence transformers fallback model."""
@@ -91,13 +122,16 @@ class EmbeddingService:
 
                 return SentenceTransformer(self.config.fallback_model)
 
-            self.sentence_transformer_model = (
-                await asyncio.get_event_loop().run_in_executor(None, load_model)
-            )
+            model = await asyncio.get_event_loop().run_in_executor(None, load_model)
+            self.sentence_transformer_model = model
+
+            if self.embedding_dimension is None:
+                self.embedding_dimension = model.get_sentence_embedding_dimension()
 
             self.logger.info(
                 "Sentence transformer model loaded",
                 model=self.config.fallback_model,
+                dimension=self.embedding_dimension,
             )
 
         except Exception as e:
@@ -120,13 +154,11 @@ class EmbeddingService:
         Raises:
             RuntimeError: If no embedding backend is available.
         """
-        # Check cache first
-        cache_key = self._get_cache_key(text)
-        if cache_key in self._cache:
-            return self._cache[cache_key]
-
         # Try LM Studio first
         if self.lm_studio_client:
+            cache_key = self._get_cache_key(text, self.config.lm_studio_model)
+            if cache_key in self._cache:
+                return self._cache[cache_key]
             try:
                 embedding = await self._embed_lm_studio(text)
                 self._cache[cache_key] = embedding
@@ -139,6 +171,9 @@ class EmbeddingService:
 
         # Use sentence transformers fallback
         if self.sentence_transformer_model:
+            cache_key = self._get_cache_key(text, self.config.fallback_model)
+            if cache_key in self._cache:
+                return self._cache[cache_key]
             embedding = await self._embed_sentence_transformers(text)
             self._cache[cache_key] = embedding
             return embedding
@@ -154,12 +189,18 @@ class EmbeddingService:
         Returns:
             List of embedding vectors.
         """
-        # Check which texts are already cached
+        # Check which texts are already cached, keyed by whichever backend
+        # would actually service the request right now.
+        active_model = (
+            self.config.lm_studio_model
+            if self.lm_studio_client
+            else self.config.fallback_model
+        )
         cached_embeddings = {}
         uncached_texts = []
 
         for text in texts:
-            cache_key = self._get_cache_key(text)
+            cache_key = self._get_cache_key(text, active_model)
             if cache_key in self._cache:
                 cached_embeddings[text] = self._cache[cache_key]
             else:
@@ -173,7 +214,9 @@ class EmbeddingService:
                     for text, embedding in zip(
                         uncached_texts, new_embeddings, strict=False
                     ):
-                        cache_key = self._get_cache_key(text)
+                        cache_key = self._get_cache_key(
+                            text, self.config.lm_studio_model
+                        )
                         self._cache[cache_key] = embedding
                         cached_embeddings[text] = embedding
                 except Exception as e:
@@ -181,7 +224,8 @@ class EmbeddingService:
                         "LM Studio batch embedding failed",
                         error=str(e),
                     )
-                    # Fall back to individual embeddings
+                    # Fall back to individual embeddings; embed() keys each
+                    # entry by whichever backend actually produced it.
                     for text in uncached_texts:
                         embedding = await self.embed(text)
                         cached_embeddings[text] = embedding
@@ -204,11 +248,12 @@ class EmbeddingService:
             Embedding vector.
         """
         client = self.lm_studio_client
-        if client is None:
+        url = self._lm_studio_url
+        if client is None or url is None:
             raise RuntimeError("LM Studio client is not initialized")
 
         response = await client.post(
-            "/embeddings",
+            url,
             json={
                 "input": text,
                 "model": self.config.lm_studio_model,
@@ -233,11 +278,12 @@ class EmbeddingService:
             List of embedding vectors.
         """
         client = self.lm_studio_client
-        if client is None:
+        url = self._lm_studio_url
+        if client is None or url is None:
             raise RuntimeError("LM Studio client is not initialized")
 
         response = await client.post(
-            "/embeddings",
+            url,
             json={
                 "input": texts,
                 "model": self.config.lm_studio_model,
@@ -268,22 +314,21 @@ class EmbeddingService:
         embedding = await asyncio.get_event_loop().run_in_executor(None, encode_text)
         return embedding
 
-    def _get_cache_key(self, text: str) -> str:
+    def _get_cache_key(self, text: str, model: str) -> str:
         """Generate cache key for text.
 
         Args:
             text: Text to generate key for.
+            model: Name of the model that produced (or will produce) the
+                embedding. Callers must pass the model that actually
+                generates the vector, not just whichever backend is
+                configured, so cache entries never end up keyed to a model
+                that didn't produce them.
 
         Returns:
             Cache key string.
         """
-        # Include model info in cache key
-        model_info = (
-            self.config.lm_studio_model
-            if self.lm_studio_client
-            else self.config.fallback_model
-        )
-        combined = f"{model_info}:{text}"
+        combined = f"{model}:{text}"
         return hashlib.md5(combined.encode()).hexdigest()
 
     async def _load_cache(self) -> None:
@@ -332,6 +377,7 @@ class EmbeddingService:
             "cache_size": len(self._cache),
             "lm_studio_available": self.lm_studio_client is not None,
             "fallback_model": self.config.fallback_model,
+            "embedding_dimension": self.embedding_dimension,
             "cache_hit_rate": getattr(self, "_cache_hits", 0)
             / max(getattr(self, "_total_requests", 1), 1),
         }
