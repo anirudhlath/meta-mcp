@@ -43,12 +43,25 @@ class QdrantVectorStore:
     async def initialize(self, dimension: int = 384) -> None:
         """Initialize Qdrant client and create collections.
 
+        Idempotent: several components (rag pipeline, vector router) share
+        one ``QdrantVectorStore`` instance and defensively call this on
+        every use. A second call is a no-op once ``self.client`` is set --
+        otherwise it would re-run collection checks with whatever default
+        ``dimension`` that caller happened to pass, logging spurious
+        vector-size-mismatch warnings for non-384-dim setups on every use.
+
         Args:
             dimension: Vector size for the tools/docs collections, taken
                 from the active embedding backend's ``embedding_dimension``.
                 Defaults to 384 (the previous hardcoded value) when the
                 caller doesn't know the active embedding dimension.
         """
+        if self.client is not None:
+            self.logger.debug(
+                "Qdrant vector store already initialized, skipping re-initialization"
+            )
+            return
+
         self.logger.info("Initializing Qdrant vector store", dimension=dimension)
 
         try:

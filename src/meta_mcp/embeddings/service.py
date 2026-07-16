@@ -11,6 +11,12 @@ import httpx
 from ..config.models import MetaMCPConfig
 from ..utils.logging import get_logger
 
+# Bump whenever the cache-key derivation changes so pre-existing on-disk
+# entries (potentially written by a buggy older build, e.g. fallback-model
+# vectors stored under the LM Studio model's key) simply stop matching
+# instead of silently resurfacing after an upgrade.
+CACHE_KEY_VERSION = 2
+
 
 class EmbeddingService:
     """Unified embedding service with multiple backends."""
@@ -328,7 +334,7 @@ class EmbeddingService:
         Returns:
             Cache key string.
         """
-        combined = f"{model}:{text}"
+        combined = f"v{CACHE_KEY_VERSION}:{model}:{text}"
         return hashlib.md5(combined.encode()).hexdigest()
 
     async def _load_cache(self) -> None:
@@ -350,6 +356,22 @@ class EmbeddingService:
             self.logger.debug(f"Saved {len(self._cache)} embeddings to cache")
         except Exception as e:
             self.logger.warning("Failed to save embedding cache", error=str(e))
+
+    async def clear_cache(self) -> None:
+        """Clear the in-memory embedding cache and the on-disk pickle.
+
+        Used by ``meta-mcp regenerate-embeddings --force`` so stale or
+        poisoned entries can't resurface. The on-disk file is rewritten to
+        an empty cache rather than left in a half-deleted state; any I/O
+        failure is logged and swallowed, matching ``save_cache``.
+        """
+        self._cache.clear()
+        try:
+            with open(self._cache_file, "wb") as f:
+                pickle.dump(self._cache, f)
+            self.logger.debug("Embedding cache cleared")
+        except Exception as e:
+            self.logger.warning("Failed to clear embedding cache file", error=str(e))
 
     async def cleanup(self) -> None:
         """Clean up embedding service resources."""

@@ -1,11 +1,12 @@
 """Tests for embedding service with fallback behavior."""
 
+import hashlib
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from meta_mcp.config.models import EmbeddingConfig, MetaMCPConfig
-from meta_mcp.embeddings.service import EmbeddingService
+from meta_mcp.embeddings.service import CACHE_KEY_VERSION, EmbeddingService
 
 
 @pytest.fixture
@@ -203,9 +204,9 @@ class TestCacheKeying:
         assert result == fallback_vector
 
         def cache_key_for(model: str, text: str) -> str:
-            import hashlib
-
-            return hashlib.md5(f"{model}:{text}".encode()).hexdigest()
+            return hashlib.md5(
+                f"v{CACHE_KEY_VERSION}:{model}:{text}".encode()
+            ).hexdigest()
 
         fallback_key = cache_key_for(
             config_lm_studio.embeddings.fallback_model, "hello world"
@@ -216,3 +217,100 @@ class TestCacheKeying:
 
         assert service._cache.get(fallback_key) == fallback_vector
         assert lm_studio_key not in service._cache
+
+
+class TestCacheKeyVersioning:
+    """Pre-fix cache entries must not resurface after the key-version bump.
+
+    Old builds could write a poisoned entry (a fallback-model vector stored
+    under the LM Studio model's key) using the unversioned key
+    ``md5(f"{model}:{text}")``. Those entries survive upgrades on disk since
+    nothing ever deletes them. The fix hashes
+    ``f"v{CACHE_KEY_VERSION}:{model}:{text}"`` instead, so every pre-fix
+    entry simply never matches again.
+    """
+
+    def test_cache_key_includes_version_prefix(self, config_fallback_only):
+        """Known-answer: the key is md5 of the versioned, not bare, string."""
+        service = EmbeddingService(config_fallback_only)
+        text = "hello world"
+        model = "some-model"
+
+        expected = hashlib.md5(
+            f"v{CACHE_KEY_VERSION}:{model}:{text}".encode()
+        ).hexdigest()
+        assert service._get_cache_key(text, model) == expected
+
+        old_unversioned = hashlib.md5(f"{model}:{text}".encode()).hexdigest()
+        assert service._get_cache_key(text, model) != old_unversioned
+
+    @pytest.mark.asyncio
+    async def test_old_format_cache_entry_is_not_returned(self, config_fallback_only):
+        """An entry stored under the old (pre-bump) key must be a cache miss."""
+        service = EmbeddingService(config_fallback_only)
+        service.sentence_transformer_model = MagicMock()
+
+        text = "hello world"
+        model = config_fallback_only.embeddings.fallback_model
+
+        # Simulate a poisoned/stale entry written by an old build under the
+        # unversioned key format.
+        old_key = hashlib.md5(f"{model}:{text}".encode()).hexdigest()
+        poisoned_vector = [9.9, 9.9, 9.9]
+        service._cache[old_key] = poisoned_vector
+
+        fresh_vector = [0.1, 0.2, 0.3]
+        with patch.object(
+            service,
+            "_embed_sentence_transformers",
+            AsyncMock(return_value=fresh_vector),
+        ):
+            result = await service.embed(text)
+
+        # The old key was ignored -- embed() had to regenerate the vector
+        # rather than returning the poisoned cached value.
+        assert result == fresh_vector
+        assert result != poisoned_vector
+
+
+class TestClearCache:
+    """`clear_cache()` must empty both the in-memory dict and the on-disk file."""
+
+    @pytest.mark.asyncio
+    async def test_clear_cache_empties_memory_and_disk(
+        self, config_fallback_only, tmp_path
+    ):
+        config_fallback_only.embeddings.cache_dir = str(tmp_path)
+        service = EmbeddingService(config_fallback_only)
+        service._cache_dir = tmp_path
+        service._cache_file = tmp_path / "embeddings_cache.pkl"
+
+        service._cache["some-key"] = [0.1, 0.2, 0.3]
+        await service.save_cache()
+        assert service._cache_file.exists()
+
+        await service.clear_cache()
+
+        assert service._cache == {}
+
+        # Reloading from disk must not resurrect the cleared entries.
+        service._cache = {"stale": [9.9]}
+        await service._load_cache()
+        assert service._cache == {}
+
+    @pytest.mark.asyncio
+    async def test_clear_cache_handles_missing_cache_dir_gracefully(
+        self, config_fallback_only, tmp_path
+    ):
+        """Clearing before the cache directory exists must not raise."""
+        missing_dir = tmp_path / "does-not-exist"
+        config_fallback_only.embeddings.cache_dir = str(missing_dir)
+        service = EmbeddingService(config_fallback_only)
+        service._cache_dir = missing_dir
+        service._cache_file = missing_dir / "embeddings_cache.pkl"
+        service._cache["some-key"] = [0.1, 0.2, 0.3]
+
+        # Should not raise even though the parent directory was never created.
+        await service.clear_cache()
+
+        assert service._cache == {}

@@ -231,6 +231,10 @@ def regenerate_embeddings(
                     tool.embedding = None
                 console.print("Cleared existing embeddings")
 
+                if server.embedding_service is not None:
+                    await server.embedding_service.clear_cache()
+                    console.print("Cleared embedding cache")
+
             # Regenerate embeddings using the vector router's embedding service
             vector_router = (
                 server.routing_engine.routers.get("vector")

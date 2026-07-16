@@ -127,6 +127,14 @@ class _FakeRoutingEngine:
         self.routers = routers
 
 
+class _FakeEmbeddingService:
+    def __init__(self) -> None:
+        self.clear_cache_called = False
+
+    async def clear_cache(self) -> None:
+        self.clear_cache_called = True
+
+
 class _FakeMetaMCPServer:
     """Stand-in for MetaMCPServer exposing only what regenerate-embeddings uses."""
 
@@ -134,9 +142,11 @@ class _FakeMetaMCPServer:
         self,
         tools: list[Tool],
         routers: dict[str, Any],
+        embedding_service: Any = None,
     ) -> None:
         self._tools = tools
         self._routers = routers
+        self._embedding_service = embedding_service
         self.shutdown_called = False
 
     def __call__(
@@ -147,6 +157,7 @@ class _FakeMetaMCPServer:
         self.config_path = config_path
         self.available_tools = self._tools
         self.routing_engine = _FakeRoutingEngine(self._routers)
+        self.embedding_service = self._embedding_service
         return self
 
     async def initialize(self) -> None:
@@ -161,6 +172,7 @@ def _install_fake_server(
     *,
     tools: list[Tool] | None = None,
     routers: dict[str, Any] | None = None,
+    embedding_service: Any = None,
 ) -> _FakeMetaMCPServer:
     if tools is None:
         tools = [
@@ -169,7 +181,7 @@ def _install_fake_server(
     if routers is None:
         routers = {"vector": _FakeVectorRouter()}
 
-    fake = _FakeMetaMCPServer(tools, routers)
+    fake = _FakeMetaMCPServer(tools, routers, embedding_service)
     monkeypatch.setattr(loader_module, "load_config", lambda *a, **k: object())
     monkeypatch.setattr(meta_server_module, "MetaMCPServer", fake)
     return fake
@@ -210,6 +222,48 @@ def test_regenerate_embeddings_force_clears_embeddings_first(
     vector_router = fake.routing_engine.routers["vector"]
     (regenerated_tools,) = vector_router.update_calls
     assert regenerated_tools[0].embedding is None
+
+
+def test_regenerate_embeddings_force_clears_embedding_cache(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`--force` must also clear the on-disk/in-memory embedding cache, not
+    just the tools' in-memory `.embedding` attribute -- otherwise a poisoned
+    or stale cache entry would just get re-served on the next `embed()` call.
+    """
+    embedding_service = _FakeEmbeddingService()
+    fake = _install_fake_server(monkeypatch, embedding_service=embedding_service)
+
+    result = runner.invoke(main_module.app, ["regenerate-embeddings", "--force"])
+
+    assert result.exit_code == 0, result.output
+    assert embedding_service.clear_cache_called is True
+    assert fake.embedding_service is embedding_service
+
+
+def test_regenerate_embeddings_force_without_embedding_service_does_not_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`--force` with no embedding service configured must not raise."""
+    fake = _install_fake_server(monkeypatch, embedding_service=None)
+
+    result = runner.invoke(main_module.app, ["regenerate-embeddings", "--force"])
+
+    assert result.exit_code == 0, result.output
+    assert fake.embedding_service is None
+
+
+def test_regenerate_embeddings_without_force_does_not_clear_cache(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without `--force`, the embedding cache must be left untouched."""
+    embedding_service = _FakeEmbeddingService()
+    _install_fake_server(monkeypatch, embedding_service=embedding_service)
+
+    result = runner.invoke(main_module.app, ["regenerate-embeddings"])
+
+    assert result.exit_code == 0, result.output
+    assert embedding_service.clear_cache_called is False
 
 
 def test_regenerate_embeddings_reports_when_vector_router_missing(
