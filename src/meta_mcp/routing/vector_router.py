@@ -170,11 +170,18 @@ class VectorSearchRouter(BaseRouter):
 
         return round(confidence, 3)
 
-    async def update_tool_embeddings(self, tools: list[Tool]) -> None:
+    async def update_tool_embeddings(self, tools: list[Tool]) -> bool:
         """Update tool embeddings in the vector store.
 
         Args:
             tools: List of tools to update embeddings for.
+
+        Returns:
+            ``True`` if the embeddings were generated and stored successfully;
+            ``False`` if generation or storage failed. Storage failures are no
+            longer swallowed silently -- callers such as
+            ``regenerate-embeddings`` rely on this flag to report a real
+            failure (e.g. a rejected upsert) instead of a false success.
         """
         try:
             # Generate embeddings for tools that don't have them
@@ -221,9 +228,11 @@ class VectorSearchRouter(BaseRouter):
                 f"Updated embeddings for {len(tools)} tools",
                 new_embeddings=len(tools_to_embed),
             )
+            return True
 
         except Exception as e:
             self.logger.error("Failed to update tool embeddings", error=str(e))
+            return False
 
     async def update_tool_usage(
         self, tool_id: str, usage_count: int, last_used: str

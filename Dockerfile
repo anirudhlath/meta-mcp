@@ -28,6 +28,9 @@ COPY --from=builder /bin/uv /bin/uv
 COPY --from=builder /app/.venv /app/.venv
 COPY --from=builder /app/src /app/src
 
+# Ship the config presets (config/docker.yaml is used by the default command)
+COPY config/ /app/config/
+
 # Set working directory
 WORKDIR /app
 
@@ -40,15 +43,17 @@ USER metauser
 ENV PATH="/app/.venv/bin:$PATH"
 ENV PYTHONPATH="/app/src"
 
-# Create configuration directory
-RUN mkdir -p /app/config /app/logs /app/data
+# Create runtime directories
+RUN mkdir -p /app/logs /app/data
 
-# Health check
+# Health check: the Gradio dashboard serves the root path (there is no /health).
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-    CMD curl -f http://localhost:8080/health || exit 1
+    CMD curl -f http://localhost:8080/ || exit 1
 
-# Expose ports
-EXPOSE 3456 8080
+# Expose the web UI port (the north-bound MCP interface is stdio, not a port)
+EXPOSE 8080
 
-# Default command
-CMD ["python", "-m", "meta_mcp.main", "run", "--web-ui"]
+# Default command: start the dashboard + router. Qdrant is provided by
+# docker-compose, so skip auto-setup; docker.yaml binds the UI to 0.0.0.0
+# and points the vector store at the `qdrant` service.
+CMD ["meta-mcp", "start", "--no-setup", "--config", "/app/config/docker.yaml"]

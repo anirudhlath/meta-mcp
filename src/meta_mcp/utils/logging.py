@@ -4,16 +4,20 @@ import logging
 import logging.handlers
 from pathlib import Path
 
+from rich.console import Console
 from rich.logging import RichHandler
 
 from ..config.models import LoggingConfig
 
 
-def setup_logging(config: LoggingConfig) -> None:
+def setup_logging(config: LoggingConfig, console_stderr: bool = True) -> None:
     """Configure logging based on the provided configuration.
 
     Args:
         config: Logging configuration object.
+        console_stderr: Route console log output to stderr (default) rather than
+            stdout. In ``serve`` mode stdout is reserved for JSON-RPC, so console
+            logs must never touch it. File logging is unaffected either way.
     """
     # Create root logger
     logger = logging.getLogger()
@@ -25,6 +29,7 @@ def setup_logging(config: LoggingConfig) -> None:
     # Console handler with Rich formatting
     if config.console:
         console_handler = RichHandler(
+            console=Console(stderr=console_stderr),
             rich_tracebacks=True,
             show_time=True,
             show_path=True,

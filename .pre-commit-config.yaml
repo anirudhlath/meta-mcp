@@ -27,15 +27,18 @@ repos:
       - id: mixed-line-ending
         args: [--fix=lf]
 
-  # mypy for type checking (excluding problematic files for now)
-  - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v1.13.0
+  # mypy for type checking. Run through uv (language: system) so the hook uses
+  # the project's environment -- this keeps it in lockstep with the `uv run
+  # mypy src/` gate and gives the pydantic.mypy plugin (configured in .mypy.ini)
+  # a real pydantic install, instead of a bespoke isolated env that lacks it.
+  - repo: local
     hooks:
       - id: mypy
-        args: [--ignore-missing-imports, --follow-imports=silent, --exclude=src/meta_mcp/web_ui/gradio_app.py]
-        additional_dependencies:
-          - types-requests
-          - types-PyYAML
+        name: mypy
+        entry: uv run mypy src/
+        language: system
+        types: [python]
+        pass_filenames: false
 
   # Local hooks for testing (manual stage only)
   - repo: local

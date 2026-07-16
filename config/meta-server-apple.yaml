@@ -19,8 +19,8 @@ strategy:
   max_tools: 10
 
 embeddings:
-  # LM Studio configuration (primary)
-  lm_studio_endpoint: "http://localhost:1234/v1/embeddings"
+  # LM Studio configuration (primary). Canonical form ends in /v1.
+  lm_studio_endpoint: "http://localhost:1234/v1"
   lm_studio_model: "nomic-embed-text-v1.5"
 
   # Local fallback configuration
@@ -30,10 +30,13 @@ embeddings:
 
 vector_store:
   type: "qdrant"
-  host: "192.168.64.2"  # Apple container bridge network IP
+  # Apple Container publishes Qdrant on localhost by default. If your setup
+  # instead exposes Qdrant on the container bridge network, set `host` to the
+  # container IP (run ./scripts/get-qdrant-ip.sh to find it) or use `url`.
+  host: "localhost"
   port: 6333
   collection_prefix: "meta_mcp"
-  # Note: Run ./scripts/get-qdrant-ip.sh to get current IP if it changes
+  # url: "http://<container-ip>:6333"
 
 llm:
   endpoint: "http://localhost:1234/v1"
@@ -50,11 +53,6 @@ rag:
 
 # Child servers are now configured via separate JSON file
 # Use --mcp-servers-json flag to specify the MCP servers configuration
-  #   command: ["uvx", "@modelcontextprotocol/server-github"]
-  #   env:
-  #     GITHUB_TOKEN: "${GITHUB_TOKEN}"
-  #   documentation: "./docs/tools/github.md"
-  #   enabled: true
 
 logging:
   level: "INFO"

@@ -18,6 +18,8 @@ class ChildServerConfig(BaseModel):
     )
     enabled: bool = Field(True, description="Whether the server is enabled")
 
+    model_config = ConfigDict(extra="forbid")
+
 
 class EmbeddingConfig(BaseModel):
     """Configuration for embedding services."""
@@ -36,6 +38,8 @@ class EmbeddingConfig(BaseModel):
         "./embedding-models", description="Directory to cache models"
     )
 
+    model_config = ConfigDict(extra="forbid")
+
 
 class VectorStoreConfig(BaseModel):
     """Configuration for vector store."""
@@ -46,6 +50,8 @@ class VectorStoreConfig(BaseModel):
     collection_prefix: str = Field("meta_mcp", description="Collection name prefix")
     url: str | None = Field(None, description="Full URL (overrides host:port)")
 
+    model_config = ConfigDict(extra="forbid")
+
 
 class LLMConfig(BaseModel):
     """Configuration for LLM service."""
@@ -55,6 +61,8 @@ class LLMConfig(BaseModel):
     api_key: str | None = Field(None, description="API key if required")
     temperature: float = Field(0.3, description="Generation temperature")
     max_tokens: int = Field(1000, description="Maximum tokens in response")
+
+    model_config = ConfigDict(extra="forbid")
 
 
 class RAGConfig(BaseModel):
@@ -68,6 +76,8 @@ class RAGConfig(BaseModel):
         True, description="Include usage examples in context"
     )
 
+    model_config = ConfigDict(extra="forbid")
+
 
 class StrategyConfig(BaseModel):
     """Configuration for routing strategy."""
@@ -76,6 +86,8 @@ class StrategyConfig(BaseModel):
     fallback: str = Field("vector", description="Fallback routing strategy")
     vector_threshold: float = Field(0.4, description="Vector similarity threshold")
     max_tools: int = Field(10, description="Maximum tools to return")
+
+    model_config = ConfigDict(extra="forbid")
 
 
 class WebUIConfig(BaseModel):
@@ -88,6 +100,8 @@ class WebUIConfig(BaseModel):
     username: str | None = Field(None, description="Auth username")
     password: str | None = Field(None, description="Auth password")
 
+    model_config = ConfigDict(extra="forbid")
+
 
 class LoggingConfig(BaseModel):
     """Configuration for logging."""
@@ -98,6 +112,8 @@ class LoggingConfig(BaseModel):
     max_size_mb: int = Field(10, description="Maximum log file size in MB")
     console: bool = Field(True, description="Enable console logging")
 
+    model_config = ConfigDict(extra="forbid")
+
 
 class ServerConfig(BaseModel):
     """Main server configuration."""
@@ -105,6 +121,8 @@ class ServerConfig(BaseModel):
     name: str = Field("meta-mcp-server", description="Server name")
     port: int = Field(3456, description="Server port")
     host: str = Field("localhost", description="Server host")
+
+    model_config = ConfigDict(extra="forbid")
 
 
 class MetaMCPConfig(BaseModel):

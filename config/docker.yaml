@@ -1,37 +1,37 @@
-# Meta MCP Server Configuration - Auto-Detect Runtime
-# This configuration automatically detects the best container runtime
+# Meta MCP Server configuration for docker-compose.
+# Used by the `meta-mcp` service in docker-compose.yml.
+#  - Qdrant runs as the `qdrant` service on the compose network.
+#  - The web UI binds to 0.0.0.0 so it is reachable via the published port.
 
 server:
   name: "meta-mcp-server"
-  host: "localhost"
+  host: "0.0.0.0"
   port: 3456
 
 web_ui:
   enabled: true
-  host: "localhost"
+  host: "0.0.0.0"   # Bind all interfaces so the published port works
   port: 8080
   auth_enabled: false
 
 strategy:
-  primary: "vector"  # Options: vector, llm, rag
+  primary: "vector"
   fallback: "vector"
-  vector_threshold: 0.75
+  vector_threshold: 0.4
   max_tools: 10
 
 embeddings:
-  # LM Studio configuration (primary)
-  lm_studio_endpoint: "http://localhost:1234/v1/embeddings"
+  # LM Studio runs on the host; reach it from the container via host networking
+  # gateway. Leave null to use the local fallback model only.
+  lm_studio_endpoint: null
   lm_studio_model: "nomic-embed-text-v1.5"
-
-  # Local fallback configuration
   fallback_model: "all-MiniLM-L6-v2"
   batch_size: 32
   cache_dir: "./embedding-models"
 
 vector_store:
   type: "qdrant"
-  # Host will be auto-detected: localhost for Docker, container IP for Apple Container
-  host: "auto-detect"
+  host: "qdrant"    # docker-compose service name
   port: 6333
   collection_prefix: "meta_mcp"
 
@@ -47,9 +47,6 @@ rag:
   top_k: 5
   score_threshold: 0.7
   include_examples: true
-
-# Child servers are now configured via separate JSON file
-# Use --mcp-servers-json flag to specify the MCP servers configuration
 
 logging:
   level: "INFO"

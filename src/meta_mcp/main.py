@@ -1,6 +1,7 @@
 """Main entry point for Meta MCP Server."""
 
 import asyncio
+import contextlib
 import logging
 import os
 import sys
@@ -11,7 +12,9 @@ from rich.console import Console
 
 from .config.loader import load_config
 from .config.models import MetaMCPConfig
+from .embeddings.service import DEFAULT_EMBEDDING_DIMENSION
 from .health.checker import HealthChecker
+from .server.mcp_stdio import MCPStdioServer
 from .server.meta_server import MetaMCPServer
 from .utils.logging import setup_logging
 
@@ -21,6 +24,46 @@ app = typer.Typer(
     help="Intelligent MCP router with automatic tool selection. Run 'meta-mcp' for automatic setup.",
     no_args_is_help=False,  # Changed to allow no-args execution
 )
+
+
+def _load_config_or_exit(
+    config: str | None,
+    mcp_servers_json: str | None,
+    error_console: Console,
+) -> MetaMCPConfig:
+    """Load configuration, or print the error and exit non-zero on failure.
+
+    Args:
+        config: Path to the main configuration file (or ``None``).
+        mcp_servers_json: Path to an mcp-servers.json file (or ``None``).
+        error_console: Console the error is printed to -- the module-level
+            (stdout) console for the dashboard paths, or the stderr console on
+            the ``serve`` stdio path where stdout is reserved for JSON-RPC.
+    """
+    try:
+        return load_config(config, mcp_servers_json)
+    except Exception as e:
+        error_console.print(f"[red]Error loading configuration: {e}[/red]")
+        sys.exit(1)
+
+
+def _apply_cli_overrides(
+    server_config: MetaMCPConfig,
+    *,
+    host: str | None,
+    port: int | None,
+    log_level: str | None,
+    web_ui: bool,
+) -> None:
+    """Overlay CLI options onto a loaded config; only provided values win."""
+    if host:
+        server_config.server.host = host
+    if port:
+        server_config.server.port = port
+    if log_level:
+        server_config.logging.level = log_level.upper()
+    if web_ui:
+        server_config.web_ui.enabled = True
 
 
 @app.command("run")
@@ -56,31 +99,20 @@ def run_server(
         "--log-level",
         help="Log level (DEBUG, INFO, WARNING, ERROR)",
     ),
-    reload: bool = typer.Option(
-        False,
-        "--reload",
-        help="Enable auto-reload for development",
-    ),
 ) -> None:
     """Start the Meta MCP Server."""
 
     # Load configuration
-    try:
-        config_path = getattr(config, "value", config)
-        server_config = load_config(config_path, mcp_servers_json)
-    except Exception as e:
-        console.print(f"[red]Error loading configuration: {e}[/red]")
-        sys.exit(1)
+    server_config = _load_config_or_exit(config, mcp_servers_json, console)
 
     # Override config with CLI arguments
-    if host:
-        server_config.server.host = host
-    if port:
-        server_config.server.port = port
-    if log_level:
-        server_config.logging.level = log_level.upper()
-    if web_ui:
-        server_config.web_ui.enabled = True
+    _apply_cli_overrides(
+        server_config,
+        host=host,
+        port=port,
+        log_level=log_level,
+        web_ui=web_ui,
+    )
 
     # Setup logging
     setup_logging(server_config.logging)
@@ -91,40 +123,15 @@ def run_server(
     logger.info(f"Web UI: {'enabled' if server_config.web_ui.enabled else 'disabled'}")
 
     # Create and run server
-    config_path_str = getattr(config, "value", config)
-    server = MetaMCPServer(server_config, config_path_str)
+    server = MetaMCPServer(server_config, config)
 
     try:
-        if reload:
-            # Development mode with auto-reload
-            logger.info("Running in development mode with auto-reload")
-            run_with_reload(server)
-        else:
-            # Production mode
-            asyncio.run(server.run())
+        asyncio.run(server.run())
     except KeyboardInterrupt:
         logger.info("Received interrupt signal, shutting down...")
     except Exception as e:
         logger.error(f"Server error: {e}", exc_info=True)
         sys.exit(1)
-
-
-def run_with_reload(server: MetaMCPServer) -> None:
-    """Run server with auto-reload for development."""
-    try:
-        import watchdog.events  # noqa: F401
-        import watchdog.observers  # noqa: F401
-    except ImportError:
-        console.print(
-            "[yellow]Watchdog not installed, running without auto-reload[/yellow]"
-        )
-        asyncio.run(server.run())
-        return
-
-    # TODO: Implement file watching and auto-reload
-    # For now, just run normally
-    console.print("[yellow]Auto-reload not yet implemented, running normally[/yellow]")
-    asyncio.run(server.run())
 
 
 @app.command()
@@ -196,9 +203,13 @@ def debug_vector(
                 f"[blue]Threshold: {server_config.strategy.vector_threshold}[/blue]\n"
             )
 
-            # Initialize vector store
+            # Initialize the vector store read-only: debug-vector only inspects
+            # an existing index and never needs to create collections. Passing
+            # create_if_missing=False avoids emitting spurious dimension
+            # warnings and (worse) creating empty 384-dim collections against a
+            # live non-384 setup.
             vector_store = QdrantVectorStore(server_config)
-            await vector_store.initialize()
+            await vector_store.initialize(create_if_missing=False)
 
             # Get collection info
             collection_info = await vector_store.get_collection_info()
@@ -246,35 +257,77 @@ def regenerate_embeddings(
             server_config = load_config(config, mcp_servers_json)
             server = MetaMCPServer(server_config, config)
 
-            # Initialize server components
-            await server.initialize()
+            # Initialize server components (populates available_tools via tool
+            # discovery). embed_tools=False skips initialize()'s own eager
+            # embed+upsert of every tool: this command owns the single embed
+            # pass below, so letting initialize() do it too would embed (and,
+            # under --force which then recreates the collection, discard)
+            # every tool twice.
+            await server.initialize(embed_tools=False)
 
-            # Get all available tools
-            tools = []
-            for manager in server.child_server_managers.values():
-                if manager.tools:
-                    tools.extend(manager.tools.values())
+            # Get all available tools discovered from child servers
+            tools = list(server.available_tools)
 
             console.print(f"Found {len(tools)} tools to re-embed")
 
             if force:
-                # Clear existing embeddings
+                # Clear existing embeddings so they are recomputed below
                 for tool in tools:
                     tool.embedding = None
                 console.print("Cleared existing embeddings")
 
-            # Regenerate embeddings using current embedding service
-            if hasattr(server.tool_router, "update_tool_embeddings"):
-                await server.tool_router.update_tool_embeddings(tools)
+                if server.embedding_service is not None:
+                    await server.embedding_service.clear_cache()
+                    console.print("Cleared embedding cache")
+
+                # Drop and recreate the tools collection at the ACTIVE
+                # embedding dimension. Without this, stale pre-0.2.0 integer-id
+                # points survive and a dimension-mismatched collection rejects
+                # every upsert -- the exact conditions --force is meant to
+                # remediate.
+                if server.vector_store is not None:
+                    if (
+                        server.embedding_service is not None
+                        and server.embedding_service.embedding_dimension is not None
+                    ):
+                        dimension = server.embedding_service.resolve_dimension()
+                    else:
+                        dimension = DEFAULT_EMBEDDING_DIMENSION
+                    await server.vector_store.recreate_tools_collection(dimension)
+                    console.print(
+                        f"Recreated tools collection at {dimension} dimensions"
+                    )
+
+            # Regenerate embeddings using the vector router's embedding service
+            vector_router = (
+                server.routing_engine.routers.get("vector")
+                if server.routing_engine
+                else None
+            )
+
+            if vector_router is None:
+                await server.shutdown()
+                console.print(
+                    "[red]✗ Current router doesn't support embedding updates[/red]"
+                )
+                return
+
+            store_ok = await vector_router.update_tool_embeddings(tools)
+            await server.shutdown()
+
+            if store_ok:
                 console.print(
                     f"[green]✓ Successfully regenerated embeddings for {len(tools)} tools[/green]"
                 )
             else:
+                # update_tool_embeddings caught a real storage failure (e.g. a
+                # rejected upsert). Report it honestly instead of printing a
+                # false green checkmark, and exit non-zero.
                 console.print(
-                    "[red]✗ Current router doesn't support embedding updates[/red]"
+                    "[red]✗ Failed to store regenerated embeddings in the "
+                    "vector store (see logs above)[/red]"
                 )
-
-            await server.cleanup()
+                sys.exit(1)
 
         except Exception as e:
             console.print(f"[red]Regeneration failed: {e}[/red]")
@@ -282,6 +335,7 @@ def regenerate_embeddings(
 
             if force:  # Show full traceback in debug mode
                 traceback.print_exc()
+            sys.exit(1)
 
     asyncio.run(run_regeneration())
 
@@ -505,21 +559,16 @@ def _start_server(
             console.print("[yellow]Continuing without full setup...[/yellow]")
 
     # Load configuration
-    try:
-        server_config = load_config(config, mcp_servers_json)
-    except Exception as e:
-        console.print(f"[red]Error loading configuration: {e}[/red]")
-        sys.exit(1)
+    server_config = _load_config_or_exit(config, mcp_servers_json, console)
 
     # Override config with CLI arguments
-    if host:
-        server_config.server.host = host
-    if port:
-        server_config.server.port = port
-    if log_level:
-        server_config.logging.level = log_level.upper()
-    if web_ui:
-        server_config.web_ui.enabled = True
+    _apply_cli_overrides(
+        server_config,
+        host=host,
+        port=port,
+        log_level=log_level,
+        web_ui=web_ui,
+    )
 
     # Setup logging
     setup_logging(server_config.logging)
@@ -569,7 +618,7 @@ def start(
         "--port",
         help="Server port",
     ),
-    log_level: str | None = typer.Option(
+    log_level: str = typer.Option(
         "INFO",
         "--log-level",
         help="Log level (DEBUG, INFO, WARNING, ERROR)",
@@ -587,15 +636,116 @@ def start(
         web_ui=web_ui,
         host=host,
         port=port,
-        log_level=log_level or "INFO",
+        log_level=log_level,
         setup=setup,
     )
 
 
+def _serve_stdio(
+    config: str | None = None,
+    mcp_servers_json: str | None = None,
+    log_level: str = "INFO",
+    setup: bool = False,
+) -> None:
+    """Run the north-bound MCP server over stdio.
+
+    stdout is reserved for JSON-RPC: all human/log output goes to stderr.
+    """
+    err_console = Console(stderr=True)
+
+    # Optional infrastructure setup. auto_setup() prints via the module-level
+    # (stdout) console, so redirect its output to stderr to keep stdout clean.
+    if setup:
+        with contextlib.redirect_stdout(sys.stderr):
+            setup_success = asyncio.run(auto_setup())
+        if not setup_success:
+            err_console.print("[yellow]Continuing without full setup...[/yellow]")
+
+    # Load configuration
+    server_config = _load_config_or_exit(config, mcp_servers_json, err_console)
+
+    server_config.logging.level = log_level.upper()
+
+    # Console logs must go to stderr; file logging is unchanged.
+    setup_logging(server_config.logging, console_stderr=True)
+    logger = logging.getLogger(__name__)
+    logger.info("Starting Meta MCP stdio server")
+
+    # The web UI is never available on the serve (stdio) path. Gradio's
+    # launch() prints "Running on local URL: ..." to *stdout*, which would
+    # corrupt the JSON-RPC channel, and it would bind an unrequested dashboard
+    # port. Force it off regardless of what the loaded config requested.
+    if server_config.web_ui.enabled:
+        logger.info(
+            "Web UI is not available in serve mode; disabling it "
+            "(use `meta-mcp start` for the dashboard)"
+        )
+        server_config.web_ui.enabled = False
+
+    meta_server = MetaMCPServer(server_config, config)
+    mcp_server = MCPStdioServer(meta_server)
+
+    async def _run() -> None:
+        # initialize() runs inside the try so the finally's shutdown()
+        # (idempotent and partial-init-safe) always runs -- a
+        # KeyboardInterrupt/CancelledError mid-init would otherwise orphan
+        # spawned child processes.
+        try:
+            await meta_server.initialize()
+            await mcp_server.run()
+        finally:
+            await meta_server.shutdown()
+
+    try:
+        asyncio.run(_run())
+    except KeyboardInterrupt:
+        logger.info("Received interrupt signal, shutting down...")
+    except Exception as e:
+        logger.error(f"Server error: {e}", exc_info=True)
+        sys.exit(1)
+
+
+@app.command()
+def serve(
+    config: str | None = typer.Option(
+        None,
+        "--config",
+        "-c",
+        help="Path to configuration file",
+    ),
+    mcp_servers_json: str | None = typer.Option(
+        None,
+        "--mcp-servers-json",
+        help="Path to JSON file with MCP servers config (Claude Desktop format)",
+    ),
+    log_level: str = typer.Option(
+        "INFO",
+        "--log-level",
+        help="Log level (DEBUG, INFO, WARNING, ERROR)",
+    ),
+    setup: bool = typer.Option(
+        False,
+        "--setup/--no-setup",
+        help="Automatically setup infrastructure (Qdrant) before serving",
+    ),
+) -> None:
+    """Run the MCP server over stdio (for Claude Desktop / Claude Code).
+
+    stdout carries only JSON-RPC; logs and other output go to stderr.
+    """
+    _serve_stdio(
+        config=config,
+        mcp_servers_json=mcp_servers_json,
+        log_level=log_level,
+        setup=setup,
+    )
+
+
+_TOP_LEVEL_FLAGS = {"--help", "-h", "--install-completion", "--show-completion"}
+
+
 def main_uvx() -> None:
     """Main entry point for uvx execution."""
-    import sys
-
     # If no arguments provided, use the start command with defaults
     if len(sys.argv) == 1:
         # Call internal function directly to avoid Typer OptionInfo issues
@@ -609,6 +759,13 @@ def main_uvx() -> None:
             setup=True,
         )
     else:
+        # Documented invocations like `meta-mcp --config x.yaml --web-ui` pass
+        # options with no explicit subcommand; Typer would otherwise reject
+        # them as unknown top-level options. Insert the implicit `start`
+        # subcommand, unless the first argument is a recognized top-level
+        # flag that must reach `app()` unmodified.
+        if sys.argv[1].startswith("-") and sys.argv[1] not in _TOP_LEVEL_FLAGS:
+            sys.argv.insert(1, "start")
         # Use normal typer app
         app()
 

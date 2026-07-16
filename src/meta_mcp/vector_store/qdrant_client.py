@@ -9,6 +9,7 @@ from qdrant_client.http import models
 from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
 
 from ..config.models import MetaMCPConfig, Tool
+from ..embeddings.service import DEFAULT_EMBEDDING_DIMENSION
 from ..utils.logging import get_logger
 
 
@@ -23,20 +24,54 @@ class QdrantVectorStore:
         self.docs_collection = f"{self.config.collection_prefix}_docs"
 
     @staticmethod
-    def _get_tool_point_id(tool_id: str) -> int:
-        """Generate a valid Qdrant point ID from tool ID.
+    def _get_tool_point_id(tool_id: str) -> str:
+        """Generate a deterministic Qdrant point ID from a tool ID.
+
+        Uses ``uuid5`` (namespace + name) rather than Python's built-in
+        ``hash()``, which is salted per-process (``PYTHONHASHSEED``) and
+        therefore produced a *different* id for the same tool on every
+        restart -- silently duplicating points instead of upserting over
+        the previous one.
 
         Args:
             tool_id: Tool identifier string.
 
         Returns:
-            Positive integer suitable for use as Qdrant point ID.
+            Deterministic UUID string suitable for use as a Qdrant point ID.
         """
-        return abs(hash(tool_id))
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, tool_id))
 
-    async def initialize(self) -> None:
-        """Initialize Qdrant client and create collections."""
-        self.logger.info("Initializing Qdrant vector store")
+    async def initialize(
+        self,
+        dimension: int = DEFAULT_EMBEDDING_DIMENSION,
+        create_if_missing: bool = True,
+    ) -> None:
+        """Initialize Qdrant client and create collections.
+
+        Idempotent: several components (rag pipeline, vector router) share
+        one ``QdrantVectorStore`` instance and defensively call this on
+        every use. A second call is a no-op once ``self.client`` is set --
+        otherwise it would re-run collection checks with whatever default
+        ``dimension`` that caller happened to pass, logging spurious
+        vector-size-mismatch warnings for non-384-dim setups on every use.
+
+        Args:
+            dimension: Vector size for the tools/docs collections, taken
+                from the active embedding backend's ``embedding_dimension``.
+                Defaults to 384 (the previous hardcoded value) when the
+                caller doesn't know the active embedding dimension.
+            create_if_missing: When ``False``, only connect -- never create
+                collections or emit dimension-mismatch warnings. Read-only
+                callers (e.g. ``debug-vector``) use this so inspecting a live
+                non-384 index doesn't create empty 384-dim collections.
+        """
+        if self.client is not None:
+            self.logger.debug(
+                "Qdrant vector store already initialized, skipping re-initialization"
+            )
+            return
+
+        self.logger.info("Initializing Qdrant vector store", dimension=dimension)
 
         try:
             # Create client
@@ -52,7 +87,8 @@ class QdrantVectorStore:
             await self._test_connection()
 
             # Create collections if they don't exist
-            await self._ensure_collections()
+            if create_if_missing:
+                await self._ensure_collections(dimension)
 
             self.logger.info(
                 "Qdrant vector store initialized",
@@ -60,6 +96,7 @@ class QdrantVectorStore:
                 port=self.config.port,
                 tools_collection=self.tools_collection,
                 docs_collection=self.docs_collection,
+                dimension=dimension,
             )
 
         except Exception as e:
@@ -77,16 +114,60 @@ class QdrantVectorStore:
             f"Qdrant connection successful, found {len(collections.collections)} collections"
         )
 
-    async def _ensure_collections(self) -> None:
-        """Create collections if they don't exist."""
+    @staticmethod
+    def _existing_vector_size(collection_info: Any) -> int | None:
+        """Extract the configured vector size from a ``get_collection`` result.
+
+        Handles both the unnamed single-vector config this store creates
+        (``VectorParams`` directly) and, defensively, a named-vectors config
+        with exactly one entry.
+
+        Args:
+            collection_info: Result of ``QdrantClient.get_collection``.
+
+        Returns:
+            The configured vector size, or ``None`` if it can't be
+            determined unambiguously.
+        """
+        vectors = collection_info.config.params.vectors
+        if isinstance(vectors, dict):
+            sizes = {v.size for v in vectors.values()}
+            return sizes.pop() if len(sizes) == 1 else None
+        return vectors.size
+
+    async def _ensure_collections(self, vector_size: int) -> None:
+        """Create collections if they don't exist.
+
+        Args:
+            vector_size: Vector size to use for newly-created collections.
+                An *existing* collection is never recreated automatically --
+                if its configured size doesn't match, a warning is logged
+                telling the operator to run
+                ``meta-mcp regenerate-embeddings --force``.
+        """
         client = self.client
         if client is None:
             raise RuntimeError("Qdrant client is not initialized")
 
-        def create_collection_if_not_exists(collection_name: str, vector_size: int):
+        def create_collection_if_not_exists(collection_name: str) -> None:
             try:
-                client.get_collection(collection_name)
-                self.logger.debug(f"Collection {collection_name} already exists")
+                info = client.get_collection(collection_name)
+                existing_size = self._existing_vector_size(info)
+                if existing_size is not None and existing_size != vector_size:
+                    self.logger.warning(
+                        f"Collection {collection_name} has vector size "
+                        f"{existing_size}, but the active embedding model "
+                        f"produces {vector_size}-dim vectors. Searches and "
+                        "upserts against this collection will fail or "
+                        "silently misbehave. Run "
+                        "`meta-mcp regenerate-embeddings --force` to rebuild "
+                        "it with the correct dimension.",
+                        collection=collection_name,
+                        existing_size=existing_size,
+                        active_size=vector_size,
+                    )
+                else:
+                    self.logger.debug(f"Collection {collection_name} already exists")
             except (ResponseHandlingException, UnexpectedResponse) as e:
                 # Collection doesn't exist, create it
                 if "doesn't exist" in str(e) or "Not found" in str(e):
@@ -102,15 +183,14 @@ class QdrantVectorStore:
                     # Re-raise if it's a different error
                     raise
 
-        # Create collections with default vector sizes
         # Tools collection (for tool embeddings)
         await asyncio.get_event_loop().run_in_executor(
-            None, create_collection_if_not_exists, self.tools_collection, 384
+            None, create_collection_if_not_exists, self.tools_collection
         )
 
         # Documents collection (for RAG documentation)
         await asyncio.get_event_loop().run_in_executor(
-            None, create_collection_if_not_exists, self.docs_collection, 384
+            None, create_collection_if_not_exists, self.docs_collection
         )
 
     async def store_tool_embeddings(self, tools: list[Tool]) -> None:
@@ -426,6 +506,45 @@ class QdrantVectorStore:
             self.logger.error(
                 "Failed to delete collection", collection=collection_name, error=str(e)
             )
+
+    async def recreate_tools_collection(self, dimension: int) -> None:
+        """Drop and recreate the tools collection at the given vector size.
+
+        Used by ``regenerate-embeddings --force`` to remediate a stale tools
+        collection -- one carrying pre-0.2.0 integer-id points or configured
+        at the wrong dimension, whose upserts a re-embed would otherwise be
+        rejected by. Deletes the collection (best-effort) then creates a fresh
+        one at ``dimension``, so the subsequent re-embed writes into a clean,
+        correctly-sized collection.
+
+        Args:
+            dimension: Vector size for the recreated collection, taken from the
+                active embedding backend.
+
+        Raises:
+            RuntimeError: If the client is not initialized.
+        """
+        client = self.client
+        if client is None:
+            raise RuntimeError("Qdrant client is not initialized")
+
+        await self.delete_collection(self.tools_collection)
+
+        def create() -> None:
+            client.create_collection(
+                collection_name=self.tools_collection,
+                vectors_config=models.VectorParams(
+                    size=dimension,
+                    distance=models.Distance.COSINE,
+                ),
+            )
+
+        await asyncio.get_event_loop().run_in_executor(None, create)
+        self.logger.info(
+            f"Recreated collection {self.tools_collection}",
+            collection=self.tools_collection,
+            dimension=dimension,
+        )
 
     async def get_collection_info(self) -> dict[str, Any]:
         """Get information about collections.

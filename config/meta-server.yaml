@@ -22,9 +22,10 @@ strategy:
   max_tools: 10
 
 embeddings:
-  # LM Studio configuration (primary)
-  lm_studio_endpoint: "http://localhost:1234/v1/embeddings"
-  lm_studio_model: "Nomic-embed-text-v1.5-Embedding-GGUF/nomic-embed-text-v1.5.f16.gguf"
+  # LM Studio configuration (primary). Canonical form ends in /v1; the loader
+  # normalizes /v1, /v1/, and /v1/embeddings to the embeddings endpoint.
+  lm_studio_endpoint: "http://localhost:1234/v1"
+  lm_studio_model: "nomic-embed-text-v1.5"
 
   # Local fallback configuration
   fallback_model: "all-MiniLM-L6-v2"
@@ -33,7 +34,7 @@ embeddings:
 
 vector_store:
   type: "qdrant"
-  host: "192.168.64.4"
+  host: "localhost"
   port: 6333
   collection_prefix: "meta_mcp"
   # Alternative: use full URL
@@ -41,9 +42,9 @@ vector_store:
 
 llm:
   endpoint: "http://localhost:1234/v1"
-  model: "mistralai/magistral-small"
-  temperature: 0.7
-  max_tokens: 30000
+  model: "local-model"
+  temperature: 0.3
+  max_tokens: 1000
   # api_key: "${LLM_API_KEY}"  # If required
 
 rag:

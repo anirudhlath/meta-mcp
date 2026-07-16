@@ -38,6 +38,8 @@ class ChildServerManager:
         Args:
             server_config: Configuration for the server to start.
         """
+        process: asyncio.subprocess.Process | None = None
+        client: ChildServerClient | None = None
         try:
             self.logger.info(f"Starting child server: {server_config.name}")
 
@@ -113,6 +115,19 @@ class ChildServerManager:
                 server=server_config.name,
                 error=str(e),
             )
+            # Tear down anything spawned before the failure so a bad handshake
+            # never leaves an orphaned child process or dangling reader tasks.
+            if client is not None:
+                try:
+                    await client.cleanup()
+                except Exception as cleanup_error:
+                    self.logger.debug(
+                        "Error cleaning up failed client",
+                        server=server_config.name,
+                        error=str(cleanup_error),
+                    )
+            if process is not None:
+                await self._terminate_process(process)
             # Mark as failed
             self.servers[server_config.name] = {
                 "config": server_config,
@@ -194,6 +209,29 @@ class ChildServerManager:
             )
             return False
 
+    async def _terminate_process(self, process: asyncio.subprocess.Process) -> None:
+        """Terminate a child process, escalating to kill if it ignores SIGTERM.
+
+        Args:
+            process: The subprocess to terminate. A no-op if already exited.
+        """
+        if process.returncode is not None:
+            return
+        try:
+            # Try graceful shutdown first
+            process.terminate()
+            await asyncio.wait_for(process.wait(), timeout=5.0)
+        except TimeoutError:
+            # Force kill if graceful shutdown failed
+            try:
+                process.kill()
+                await process.wait()
+            except ProcessLookupError:
+                pass
+        except ProcessLookupError:
+            # Process already gone between the returncode check and terminate().
+            pass
+
     async def _stop_server(self, server_name: str) -> None:
         """Stop a specific child server.
 
@@ -204,15 +242,8 @@ class ChildServerManager:
             server_info = self.servers[server_name]
             process = server_info.get("process")
 
-            if process and process.returncode is None:
-                try:
-                    # Try graceful shutdown first
-                    process.terminate()
-                    await asyncio.wait_for(process.wait(), timeout=5.0)
-                except TimeoutError:
-                    # Force kill if graceful shutdown failed
-                    process.kill()
-                    await process.wait()
+            if process:
+                await self._terminate_process(process)
 
             # Clean up
             if server_name in self.clients:

@@ -62,6 +62,11 @@ class TestMetaMCPServerIntegration:
                 mock_instance.initialize = AsyncMock()
                 mock.return_value = mock_instance
 
+            # resolve_dimension() is a *sync* helper; keep it sync on the mock
+            # so the dimension flows through as a plain int, not an un-awaited
+            # coroutine.
+            mock_embedding.return_value.resolve_dimension = MagicMock(return_value=768)
+
             await server.initialize()
 
             # Verify all components initialized
@@ -71,6 +76,62 @@ class TestMetaMCPServerIntegration:
             assert server.llm_client is not None
             assert server.rag_pipeline is not None
             assert server.routing_engine is not None
+
+    @pytest.mark.asyncio
+    async def test_initialize_embed_tools_false_discovers_but_skips_embedding(
+        self, config
+    ):
+        """`initialize(embed_tools=False)` must still discover tools from the
+        child servers but must NOT call the vector router's
+        `update_tool_embeddings` -- this is the double-embed that
+        `regenerate-embeddings` avoids by owning the single embed pass itself.
+        """
+        from meta_mcp.config.models import Tool
+
+        config.web_ui.enabled = False  # don't launch Gradio in a unit test
+        discovered = [
+            Tool(id="srv.tool1", name="tool1", server_name="srv", description="d1"),
+        ]
+        vector_router = AsyncMock()
+
+        class FakeChildManager:
+            def __init__(self, cfg):
+                pass
+
+            async def initialize(self):
+                return None
+
+            async def get_all_tools(self):
+                return discovered
+
+        class FakeRoutingEngine:
+            def __init__(self, cfg):
+                self.routers = {"vector": vector_router}
+
+            async def initialize(self, *args, **kwargs):
+                return None
+
+        with (
+            patch("meta_mcp.server.meta_server.EmbeddingService") as mock_embedding,
+            patch("meta_mcp.server.meta_server.QdrantVectorStore") as mock_vector,
+            patch("meta_mcp.server.meta_server.LMStudioClient") as mock_llm,
+            patch("meta_mcp.server.meta_server.RAGPipeline") as mock_rag,
+            patch("meta_mcp.server.meta_server.ChildServerManager", FakeChildManager),
+            patch("meta_mcp.server.meta_server.RoutingEngine", FakeRoutingEngine),
+        ):
+            for mock in [mock_embedding, mock_vector, mock_llm, mock_rag]:
+                inst = AsyncMock()
+                inst.initialize = AsyncMock()
+                mock.return_value = inst
+            mock_embedding.return_value.resolve_dimension = MagicMock(return_value=768)
+
+            server = MetaMCPServer(config)
+            await server.initialize(embed_tools=False)
+
+        # Discovery still happened...
+        assert server.available_tools == discovered
+        # ...but the eager embed+upsert was skipped.
+        vector_router.update_tool_embeddings.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_routing_engine_integration(self, config):
@@ -254,15 +315,31 @@ class TestMetaMCPServerIntegration:
     @pytest.mark.asyncio
     async def test_error_handling_integration(self, server):
         """Test error handling across components."""
-        # Test initialization failure
-        with patch(
-            "meta_mcp.embeddings.service.EmbeddingService.__init__",
-            side_effect=Exception("Init failed"),
+        # Resilient initialization: a failing component is downgraded to a
+        # warning and left as None; the server still comes up rather than
+        # aborting. (The other components are mocked so init stays fast.)
+        with (
+            patch(
+                "meta_mcp.server.meta_server.EmbeddingService",
+                side_effect=Exception("Init failed"),
+            ),
+            patch("meta_mcp.server.meta_server.QdrantVectorStore") as mock_vector,
+            patch("meta_mcp.server.meta_server.LMStudioClient") as mock_llm,
+            patch("meta_mcp.server.meta_server.RAGPipeline") as mock_rag,
+            patch("meta_mcp.server.meta_server.ChildServerManager") as mock_manager,
+            patch("meta_mcp.server.meta_server.GradioWebInterface") as mock_web,
         ):
-            with pytest.raises(Exception, match="Init failed"):
-                await server.initialize()
+            for mock in [mock_vector, mock_llm, mock_rag, mock_manager, mock_web]:
+                instance = AsyncMock()
+                instance.initialize = AsyncMock()
+                mock.return_value = instance
 
-        # Test tool call failure
+            # Does not raise despite the embedding service failing.
+            await server.initialize()
+
+        assert server.embedding_service is None
+
+        # Test tool call failure - errors still propagate to the caller.
         mock_child_manager = AsyncMock()
         mock_child_manager.call_tool.side_effect = Exception("Tool failed")
         server.child_manager = mock_child_manager
