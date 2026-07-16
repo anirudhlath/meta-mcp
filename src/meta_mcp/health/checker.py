@@ -405,12 +405,17 @@ class HealthChecker:
             await self.setup_manager.initialize_qdrant_collections(config)
 
     def _generate_output(self, output_format: str) -> dict[str, Any]:
-        """Generate formatted output."""
+        """Generate formatted output.
+
+        Both formats return a dict containing a top-level "summary" key
+        (same shape) so callers such as `main.py`'s
+        `result["summary"]["issues_found"]` work regardless of format.
+        """
         if output_format == "json":
             return self._generate_json_output()
         else:
             self._display_text_output()
-            return self._generate_summary()
+            return {"summary": self._generate_summary()}
 
     def _generate_json_output(self) -> dict[str, Any]:
         """Generate JSON output."""

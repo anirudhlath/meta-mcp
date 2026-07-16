@@ -2,6 +2,7 @@
 
 import asyncio
 import importlib.util
+import os
 import shutil
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,22 @@ class DependencyChecker:
 
     def __init__(self):
         self.logger = get_logger(__name__)
+
+    @staticmethod
+    def _normalize_base_url(endpoint: str) -> str:
+        """Strip an OpenAI-style `/v1` or `/v1/embeddings` suffix.
+
+        `endpoint.rstrip("/v1")` strips a *character set* (any of "/", "v",
+        "1"), not the literal substring, mangling hosts like
+        `http://host:8081/v1` into `http://host:808`. This strips exact
+        suffixes instead, normalizing trailing slashes between each step so
+        `.../v1/`, `.../v1/embeddings`, and `.../v1/embeddings/` all resolve
+        to the same root.
+        """
+        base = endpoint.rstrip("/")
+        base = base.removesuffix("/embeddings").rstrip("/")
+        base = base.removesuffix("/v1").rstrip("/")
+        return base
 
     async def check_python_packages(self) -> list[str]:
         """Check for required Python packages.
@@ -70,7 +87,7 @@ class DependencyChecker:
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
                 # Check if the base endpoint is responding
-                base_url = endpoint.rstrip("/v1").rstrip("/")
+                base_url = self._normalize_base_url(endpoint)
                 response = await client.get(f"{base_url}/v1/models")
                 return response.status_code == 200
         except Exception as e:
@@ -107,7 +124,7 @@ class DependencyChecker:
         """
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
-                base_url = endpoint.rstrip("/v1").rstrip("/")
+                base_url = self._normalize_base_url(endpoint)
                 response = await client.get(f"{base_url}/v1/models")
 
                 if response.status_code == 200:
@@ -118,30 +135,92 @@ class DependencyChecker:
             self.logger.debug(f"Failed to get available models: {e}")
             return []
 
+    @staticmethod
+    def _huggingface_repo_candidates(model_name: str) -> list[str]:
+        """Repo-id candidates huggingface_hub may have cached this model under.
+
+        Models with no namespace (e.g. "all-MiniLM-L6-v2") are resolved by
+        sentence-transformers to the `sentence-transformers/` org unless the
+        name is one of a handful of legacy bare model names; check both
+        forms.
+        """
+        if "/" in model_name:
+            return [model_name]
+        return [model_name, f"sentence-transformers/{model_name}"]
+
+    @staticmethod
+    def _huggingface_default_cache_dirs() -> list[Path]:
+        """Real default cache location(s) sentence-transformers 4.x uses.
+
+        Verified empirically against sentence-transformers 4.1.0:
+        `SentenceTransformer.__init__` only falls back to
+        `os.getenv("SENTENCE_TRANSFORMERS_HOME")` when no explicit
+        `cache_folder` is given (this service never passes one, see Task 4),
+        then defers model loading to huggingface_hub, whose own default
+        cache is `$HF_HOME/hub` (`~/.cache/huggingface/hub` unless
+        `HF_HOME`/`HUGGINGFACE_HUB_CACHE`/`HF_HUB_CACHE` override it) using a
+        `models--<org>--<name>` directory layout. The legacy
+        `~/.cache/torch/sentence_transformers` path (used by
+        sentence-transformers < 3.x, before it deferred to huggingface_hub)
+        no longer exists on current installs but is checked defensively for
+        older cached models.
+        """
+        dirs = []
+
+        st_home = os.environ.get("SENTENCE_TRANSFORMERS_HOME")
+        if st_home:
+            dirs.append(Path(st_home))
+
+        hub_cache = os.environ.get("HUGGINGFACE_HUB_CACHE") or os.environ.get(
+            "HF_HUB_CACHE"
+        )
+        if hub_cache:
+            dirs.append(Path(hub_cache))
+        else:
+            hf_home = os.environ.get(
+                "HF_HOME", str(Path.home() / ".cache" / "huggingface")
+            )
+            dirs.append(Path(hf_home) / "hub")
+
+        dirs.append(Path.home() / ".cache" / "torch" / "sentence_transformers")
+
+        return dirs
+
     async def check_fallback_model(self, model_name: str, cache_dir: str) -> bool:
         """Check if fallback embedding model is available.
 
+        Looks in both the app-configured `cache_dir` (the layout this
+        codebase would use if it passed `cache_folder` explicitly) and the
+        real default location(s) sentence-transformers 4.x actually caches
+        to, since the embedding service currently loads the fallback model
+        without passing `cache_dir` at all.
+
         Args:
             model_name: Model name to check.
-            cache_dir: Cache directory path.
+            cache_dir: Configured cache directory path.
 
         Returns:
             True if model is cached locally.
         """
         try:
             cache_path = Path(cache_dir)
-            if not cache_path.exists():
-                return False
+            if cache_path.exists():
+                # Check for sentence-transformers model cache
+                if (cache_path / "sentence-transformers" / model_name).exists():
+                    return True
 
-            # Check for sentence-transformers model cache
-            model_cache_path = cache_path / "sentence-transformers" / model_name
-            if model_cache_path.exists():
-                return True
+                # Also check for HuggingFace transformers cache
+                if (cache_path / "transformers" / model_name).exists():
+                    return True
 
-            # Also check for HuggingFace transformers cache
-            hf_cache_path = cache_path / "transformers" / model_name
-            if hf_cache_path.exists():
-                return True
+            repo_candidates = self._huggingface_repo_candidates(model_name)
+            for base_dir in self._huggingface_default_cache_dirs():
+                if not base_dir.exists():
+                    continue
+                for repo_id in repo_candidates:
+                    folder_name = "models--" + repo_id.replace("/", "--")
+                    if (base_dir / folder_name).exists():
+                        return True
 
             return False
         except Exception as e:
