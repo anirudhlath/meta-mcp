@@ -254,15 +254,31 @@ class TestMetaMCPServerIntegration:
     @pytest.mark.asyncio
     async def test_error_handling_integration(self, server):
         """Test error handling across components."""
-        # Test initialization failure
-        with patch(
-            "meta_mcp.embeddings.service.EmbeddingService.__init__",
-            side_effect=Exception("Init failed"),
+        # Resilient initialization: a failing component is downgraded to a
+        # warning and left as None; the server still comes up rather than
+        # aborting. (The other components are mocked so init stays fast.)
+        with (
+            patch(
+                "meta_mcp.server.meta_server.EmbeddingService",
+                side_effect=Exception("Init failed"),
+            ),
+            patch("meta_mcp.server.meta_server.QdrantVectorStore") as mock_vector,
+            patch("meta_mcp.server.meta_server.LMStudioClient") as mock_llm,
+            patch("meta_mcp.server.meta_server.RAGPipeline") as mock_rag,
+            patch("meta_mcp.server.meta_server.ChildServerManager") as mock_manager,
+            patch("meta_mcp.server.meta_server.GradioWebInterface") as mock_web,
         ):
-            with pytest.raises(Exception, match="Init failed"):
-                await server.initialize()
+            for mock in [mock_vector, mock_llm, mock_rag, mock_manager, mock_web]:
+                instance = AsyncMock()
+                instance.initialize = AsyncMock()
+                mock.return_value = instance
 
-        # Test tool call failure
+            # Does not raise despite the embedding service failing.
+            await server.initialize()
+
+        assert server.embedding_service is None
+
+        # Test tool call failure - errors still propagate to the caller.
         mock_child_manager = AsyncMock()
         mock_child_manager.call_tool.side_effect = Exception("Tool failed")
         server.child_manager = mock_child_manager

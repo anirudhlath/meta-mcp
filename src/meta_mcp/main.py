@@ -1,6 +1,7 @@
 """Main entry point for Meta MCP Server."""
 
 import asyncio
+import contextlib
 import logging
 import os
 import sys
@@ -12,6 +13,7 @@ from rich.console import Console
 from .config.loader import load_config
 from .config.models import MetaMCPConfig
 from .health.checker import HealthChecker
+from .server.mcp_stdio import MCPStdioServer
 from .server.meta_server import MetaMCPServer
 from .utils.logging import setup_logging
 
@@ -587,6 +589,96 @@ def start(
         web_ui=web_ui,
         host=host,
         port=port,
+        log_level=log_level or "INFO",
+        setup=setup,
+    )
+
+
+def _serve_stdio(
+    config: str | None = None,
+    mcp_servers_json: str | None = None,
+    log_level: str = "INFO",
+    setup: bool = False,
+) -> None:
+    """Run the north-bound MCP server over stdio.
+
+    stdout is reserved for JSON-RPC: all human/log output goes to stderr.
+    """
+    err_console = Console(stderr=True)
+
+    # Optional infrastructure setup. auto_setup() prints via the module-level
+    # (stdout) console, so redirect its output to stderr to keep stdout clean.
+    if setup:
+        with contextlib.redirect_stdout(sys.stderr):
+            setup_success = asyncio.run(auto_setup())
+        if not setup_success:
+            err_console.print("[yellow]Continuing without full setup...[/yellow]")
+
+    # Load configuration
+    try:
+        server_config = load_config(config, mcp_servers_json)
+    except Exception as e:
+        err_console.print(f"[red]Error loading configuration: {e}[/red]")
+        sys.exit(1)
+
+    if log_level:
+        server_config.logging.level = log_level.upper()
+
+    # Console logs must go to stderr; file logging is unchanged.
+    setup_logging(server_config.logging, console_stderr=True)
+    logger = logging.getLogger(__name__)
+    logger.info("Starting Meta MCP stdio server")
+
+    meta_server = MetaMCPServer(server_config, config)
+    mcp_server = MCPStdioServer(meta_server)
+
+    async def _run() -> None:
+        await meta_server.initialize()
+        try:
+            await mcp_server.run()
+        finally:
+            await meta_server.shutdown()
+
+    try:
+        asyncio.run(_run())
+    except KeyboardInterrupt:
+        logger.info("Received interrupt signal, shutting down...")
+    except Exception as e:
+        logger.error(f"Server error: {e}", exc_info=True)
+        sys.exit(1)
+
+
+@app.command()
+def serve(
+    config: str | None = typer.Option(
+        None,
+        "--config",
+        "-c",
+        help="Path to configuration file",
+    ),
+    mcp_servers_json: str | None = typer.Option(
+        None,
+        "--mcp-servers-json",
+        help="Path to JSON file with MCP servers config (Claude Desktop format)",
+    ),
+    log_level: str = typer.Option(
+        "INFO",
+        "--log-level",
+        help="Log level (DEBUG, INFO, WARNING, ERROR)",
+    ),
+    setup: bool = typer.Option(
+        False,
+        "--setup/--no-setup",
+        help="Automatically setup infrastructure (Qdrant) before serving",
+    ),
+) -> None:
+    """Run the MCP server over stdio (for Claude Desktop / Claude Code).
+
+    stdout carries only JSON-RPC; logs and other output go to stderr.
+    """
+    _serve_stdio(
+        config=config,
+        mcp_servers_json=mcp_servers_json,
         log_level=log_level or "INFO",
         setup=setup,
     )

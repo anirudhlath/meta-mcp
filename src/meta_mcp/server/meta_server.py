@@ -33,27 +33,47 @@ class RoutingEngine:
 
     async def initialize(
         self,
-        embedding_service: EmbeddingService,
-        vector_store: QdrantVectorStore,
-        llm_client: LMStudioClient,
-        rag_pipeline: RAGPipeline,
+        embedding_service: EmbeddingService | None,
+        vector_store: QdrantVectorStore | None,
+        llm_client: LMStudioClient | None,
+        rag_pipeline: RAGPipeline | None,
     ) -> None:
-        """Initialize all routing strategies."""
+        """Initialize the routing strategies whose dependencies are available.
+
+        Any component may be ``None`` when its backend failed to start; routers
+        that need it are simply skipped so the server still comes up. A router
+        that fails to initialize is dropped rather than aborting the engine.
+        """
         self.logger.info("Initializing routing engine")
 
-        # Initialize vector search router
-        self.routers["vector"] = VectorSearchRouter(
-            self.config, embedding_service, vector_store
-        )
-        await self.routers["vector"].initialize()
+        # Vector search router (needs embeddings + vector store)
+        if embedding_service is not None and vector_store is not None:
+            try:
+                self.routers["vector"] = VectorSearchRouter(
+                    self.config, embedding_service, vector_store
+                )
+                await self.routers["vector"].initialize()
+            except Exception as e:
+                self.routers.pop("vector", None)
+                self.logger.warning("Vector router unavailable", error=str(e))
 
-        # Initialize LLM router
-        self.routers["llm"] = LLMRouter(self.config, llm_client)
-        await self.routers["llm"].initialize()
+        # LLM router (needs the LLM client)
+        if llm_client is not None:
+            try:
+                self.routers["llm"] = LLMRouter(self.config, llm_client)
+                await self.routers["llm"].initialize()
+            except Exception as e:
+                self.routers.pop("llm", None)
+                self.logger.warning("LLM router unavailable", error=str(e))
 
-        # Initialize RAG router
-        self.routers["rag"] = RAGRouter(self.config, rag_pipeline, llm_client)
-        await self.routers["rag"].initialize()
+        # RAG router (needs the RAG pipeline + LLM client)
+        if rag_pipeline is not None and llm_client is not None:
+            try:
+                self.routers["rag"] = RAGRouter(self.config, rag_pipeline, llm_client)
+                await self.routers["rag"].initialize()
+            except Exception as e:
+                self.routers.pop("rag", None)
+                self.logger.warning("RAG router unavailable", error=str(e))
 
         self.logger.info(
             f"Routing engine initialized with {len(self.routers)} strategies"
@@ -131,29 +151,68 @@ class MetaMCPServer:
         self.available_tools: list[Tool] = []
 
     async def initialize(self) -> None:
-        """Initialize all server components."""
+        """Initialize all server components resiliently.
+
+        Failures of the embedding service, vector store, LLM client or RAG
+        pipeline are downgraded to warnings and leave that component ``None`` so
+        the server still comes up and exposes its child tools. Only the child
+        manager and tool discovery are essential to the north-bound surface;
+        everything else degrades gracefully.
+        """
         self.logger.info("Initializing Meta MCP Server")
 
+        # Embedding service
         try:
-            # Initialize embedding service
             self.embedding_service = EmbeddingService(self.config)
             await self.embedding_service.initialize()
+        except Exception as e:
+            self.embedding_service = None
+            self.logger.warning(
+                "Embedding service unavailable; continuing without it", error=str(e)
+            )
 
-            # Initialize vector store
+        # Vector store
+        try:
             self.vector_store = QdrantVectorStore(self.config)
             await self.vector_store.initialize()
+        except Exception as e:
+            self.vector_store = None
+            self.logger.warning(
+                "Vector store unavailable; continuing without it", error=str(e)
+            )
 
-            # Initialize LLM client
+        # LLM client
+        try:
             self.llm_client = LMStudioClient(self.config)
             await self.llm_client.initialize()
-
-            # Initialize RAG pipeline
-            self.rag_pipeline = RAGPipeline(
-                self.config, self.embedding_service, self.vector_store, self.llm_client
+        except Exception as e:
+            self.llm_client = None
+            self.logger.warning(
+                "LLM client unavailable; continuing without it", error=str(e)
             )
-            await self.rag_pipeline.initialize()
 
-            # Initialize routing engine
+        # RAG pipeline (needs embeddings, vector store and the LLM client)
+        if (
+            self.embedding_service is not None
+            and self.vector_store is not None
+            and self.llm_client is not None
+        ):
+            try:
+                self.rag_pipeline = RAGPipeline(
+                    self.config,
+                    self.embedding_service,
+                    self.vector_store,
+                    self.llm_client,
+                )
+                await self.rag_pipeline.initialize()
+            except Exception as e:
+                self.rag_pipeline = None
+                self.logger.warning(
+                    "RAG pipeline unavailable; continuing without it", error=str(e)
+                )
+
+        # Routing engine (skips routers whose dependencies are missing)
+        try:
             self.routing_engine = RoutingEngine(self.config)
             await self.routing_engine.initialize(
                 self.embedding_service,
@@ -161,26 +220,38 @@ class MetaMCPServer:
                 self.llm_client,
                 self.rag_pipeline,
             )
+        except Exception as e:
+            self.routing_engine = None
+            self.logger.warning(
+                "Routing engine unavailable; falling back to unranked tools",
+                error=str(e),
+            )
 
-            # Initialize child server manager
+        # Child server manager (essential -- per-child failures are isolated
+        # inside the manager, so one bad child never kills the others)
+        try:
             self.child_manager = ChildServerManager(self.config)
             await self.child_manager.initialize()
+        except Exception as e:
+            self.child_manager = None
+            self.logger.warning("Child server manager failed", error=str(e))
 
-            # Update available tools and their embeddings
-            await self._update_available_tools()
+        # Update available tools and their embeddings
+        await self._update_available_tools()
 
-            # Initialize web interface
-            if self.config.web_ui.enabled:
+        # Web interface (never fatal)
+        if self.config.web_ui.enabled:
+            try:
                 self.web_interface = GradioWebInterface(self.config, self)
                 if self.config_path:
                     self.web_interface.set_config_path(self.config_path)
                 await self.web_interface.start()
+            except Exception as e:
+                self.web_interface = None
+                self.logger.warning("Web UI failed to start; continuing", error=str(e))
 
-            self.logger.info("Meta MCP Server initialized successfully")
-
-        except Exception as e:
-            self.logger.error("Failed to initialize server", error=str(e))
-            raise
+        self._running = True
+        self.logger.info("Meta MCP Server initialized successfully")
 
     async def _update_available_tools(self) -> None:
         """Update available tools from child servers and generate embeddings."""
