@@ -25,12 +25,13 @@ src/meta_mcp/
                               # list-strategies, debug-vector, regenerate-embeddings, init-config
   server/
     mcp_stdio.py              # MCPStdioServer: the `serve` north-bound MCP-over-stdio surface
-    meta_server.py            # MetaMCPServer: owns all components, resilient initialize()/shutdown()
+    meta_server.py            # MetaMCPServer: owns all components, resilient initialize()/shutdown();
+                              # also defines RoutingEngine (primary strategy + fallback)
   child_servers/
     manager.py                 # ChildServerManager: spawns/monitors child MCP server processes
     client.py                  # ChildServerClient: JSON-RPC-over-stdio to one child
   routing/
-    base.py                    # RoutingEngine: primary strategy + fallback
+    base.py                    # BaseRouter / FallbackRouter / SelectionContext / SelectionResult
     vector_router.py            # embeddings + Qdrant similarity search
     llm_router.py                # LM Studio-backed LLM tool selection
     rag_router.py                 # RAG pipeline-backed selection
@@ -57,7 +58,10 @@ src/meta_mcp/
   (`rich.console.Console(stderr=True)`; `setup_logging(..., console_stderr=True)`
   routes the logging console handler there too; file logging is unaffected).
   Defaults to `--no-setup` (assumes Qdrant is already up, or runs fine without
-  it via resilient init). No web UI.
+  it via resilient init). The web UI is force-disabled on this path
+  (`_serve_stdio` sets `web_ui.enabled = False` regardless of config, since
+  Gradio's `launch()` prints to stdout) — use `meta-mcp start` for the
+  dashboard.
 - **`meta-mcp start`** — dashboard/full-stack mode: auto-detects config,
   defaults to `--setup` (Docker/Apple Container + Qdrant), web UI on by
   default. This is what bare `meta-mcp` / `meta-mcp --config x.yaml` runs

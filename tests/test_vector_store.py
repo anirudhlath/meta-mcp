@@ -201,3 +201,65 @@ class TestInitializeIdempotency:
         mock_qdrant_client_cls.assert_not_called()
         preset_client.get_collections.assert_not_called()
         preset_client.get_collection.assert_not_called()
+
+
+class TestReadOnlyInitialize:
+    """`initialize(create_if_missing=False)` connects but never creates.
+
+    `debug-vector` uses this: inspecting a live non-384 index must not emit
+    dimension warnings or (worse) create empty 384-dim collections.
+    """
+
+    @pytest.fixture
+    def config(self):
+        return MetaMCPConfig()
+
+    @pytest.mark.asyncio
+    async def test_read_only_init_does_not_touch_collections(self, config):
+        store = QdrantVectorStore(config)
+
+        mock_client = MagicMock()
+        mock_client.get_collections.return_value = MagicMock(collections=[])
+
+        with patch(
+            "meta_mcp.vector_store.qdrant_client.QdrantClient",
+            return_value=mock_client,
+        ):
+            await store.initialize(dimension=768, create_if_missing=False)
+
+        # Connection is still tested, but no existence checks or creation.
+        mock_client.get_collections.assert_called_once()
+        mock_client.get_collection.assert_not_called()
+        mock_client.create_collection.assert_not_called()
+
+
+class TestRecreateToolsCollection:
+    """`recreate_tools_collection` drops + recreates at the active dimension.
+
+    Used by `regenerate-embeddings --force` to remediate a stale collection
+    (pre-0.2.0 integer point ids, or the wrong vector size).
+    """
+
+    @pytest.fixture
+    def config(self):
+        return MetaMCPConfig()
+
+    @pytest.mark.asyncio
+    async def test_recreate_drops_then_creates_at_dimension(self, config):
+        store = QdrantVectorStore(config)
+        mock_client = MagicMock()
+        store.client = mock_client
+
+        await store.recreate_tools_collection(768)
+
+        mock_client.delete_collection.assert_called_once_with(store.tools_collection)
+        assert mock_client.create_collection.call_count == 1
+        call = mock_client.create_collection.call_args
+        assert call.kwargs["collection_name"] == store.tools_collection
+        assert call.kwargs["vectors_config"].size == 768
+
+    @pytest.mark.asyncio
+    async def test_recreate_without_client_raises(self, config):
+        store = QdrantVectorStore(config)
+        with pytest.raises(RuntimeError):
+            await store.recreate_tools_collection(384)

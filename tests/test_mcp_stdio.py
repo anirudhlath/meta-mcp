@@ -10,6 +10,7 @@ Qdrant/Docker running (resilient init).
 import asyncio
 import json
 import os
+import socket
 import sys
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,20 @@ from meta_mcp.server.mcp_stdio import (
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 STUB_CHILD = Path(__file__).resolve().parent / "fixtures" / "stub_child_server.py"
+
+
+def _free_port() -> int:
+    """Reserve an unused localhost TCP port, then release it."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def _port_is_listening(port: int) -> bool:
+    """Return True if something is accepting connections on localhost:port."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.settimeout(0.5)
+        return sock.connect_ex(("127.0.0.1", port)) == 0
 
 
 def _tool(
@@ -201,16 +216,25 @@ async def test_serve_stdio_end_to_end(tmp_path: Path) -> None:
 
     Must pass with no Qdrant/Docker running: resilient init keeps the server
     up and exposes the stub child's tools.
+
+    The config deliberately enables the web UI: `serve` must force it off
+    (Gradio's launch() prints to stdout and would corrupt the JSON-RPC
+    channel), so the session must still initialize cleanly and nothing may be
+    listening on the configured web-UI port.
     """
     from mcp.client.session import ClientSession
     from mcp.client.stdio import StdioServerParameters, stdio_client
+
+    web_ui_port = _free_port()
+    assert not _port_is_listening(web_ui_port)
 
     config_yaml = tmp_path / "config.yaml"
     config_yaml.write_text(
         "server:\n"
         "  name: test-meta-mcp\n"
         "web_ui:\n"
-        "  enabled: false\n"
+        "  enabled: true\n"
+        f"  port: {web_ui_port}\n"
         "logging:\n"
         "  file: null\n"
         "  console: true\n"
@@ -248,8 +272,13 @@ async def test_serve_stdio_end_to_end(tmp_path: Path) -> None:
 
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
+            # A clean initialize proves stdout was not corrupted by Gradio.
             init_result = await asyncio.wait_for(session.initialize(), timeout=90)
             assert init_result.serverInfo.name == "meta-mcp"
+
+            # Web UI must be force-disabled on the serve path even though the
+            # config enabled it -- nothing should be bound to its port.
+            assert not _port_is_listening(web_ui_port)
 
             listed = await asyncio.wait_for(session.list_tools(), timeout=30)
             names = [t.name for t in listed.tools]
@@ -266,3 +295,16 @@ async def test_serve_stdio_end_to_end(tmp_path: Path) -> None:
             child_result = json.loads(call_result.content[0].text)
             inner = json.loads(child_result["content"][0]["text"])
             assert inner == {"message": "hello-e2e"}
+
+            # find_tools through the SDK client returns a JSON list of
+            # {name, description, server}; the stub child's echo tool must be
+            # present (via vector selection or the unranked fallback).
+            find_result = await asyncio.wait_for(
+                session.call_tool("find_tools", {"query": "echo a message back"}),
+                timeout=30,
+            )
+            assert find_result.isError is False
+            selection = json.loads(find_result.content[0].text)
+            assert isinstance(selection, list)
+            selection_names = {entry["name"] for entry in selection}
+            assert "stub__echo" in selection_names

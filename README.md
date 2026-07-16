@@ -104,6 +104,10 @@ detect/start a container runtime and Qdrant before serving — see
 `meta-mcp serve --help`. Restart Claude Desktop / Claude Code after editing
 the config.
 
+The Gradio web UI is **disabled on the `serve` path** even if your config sets
+`web_ui.enabled: true` — Gradio's `launch()` prints to stdout, which would
+corrupt the JSON-RPC channel. Use `meta-mcp start` when you want the dashboard.
+
 ### `find_tools` and tool namespacing
 
 Every child tool is published under `{server_name}__{tool_name}` (dots aren't
@@ -253,8 +257,12 @@ locations when `--config`/`--mcp-servers-json` aren't given:
 - `~/.config/claude/claude_desktop_config.json` (Linux/Windows)
 - `~/.claude/claude_desktop_config.json`
 
-`meta-mcp serve` does not auto-detect config; pass `--config`/
-`--mcp-servers-json` explicitly (see the Claude Desktop/Code section above).
+`meta-mcp serve` does not auto-detect a Claude Desktop `mcp-servers.json`
+(pass `--mcp-servers-json` explicitly — see the Claude Desktop/Code section
+above), but when `--config` is omitted it still searches the same main-config
+locations as `start`, in order: `./config/meta-server.yaml`,
+`./meta-server.yaml`, `~/.meta-mcp/config.yaml`, `/etc/meta-mcp/config.yaml`
+(falling back to built-in defaults if none exist).
 
 ### Creating Custom Config
 

@@ -167,9 +167,13 @@ def debug_vector(
                 f"[blue]Threshold: {server_config.strategy.vector_threshold}[/blue]\n"
             )
 
-            # Initialize vector store
+            # Initialize the vector store read-only: debug-vector only inspects
+            # an existing index and never needs to create collections. Passing
+            # create_if_missing=False avoids emitting spurious dimension
+            # warnings and (worse) creating empty 384-dim collections against a
+            # live non-384 setup.
             vector_store = QdrantVectorStore(server_config)
-            await vector_store.initialize()
+            await vector_store.initialize(create_if_missing=False)
 
             # Get collection info
             collection_info = await vector_store.get_collection_info()
@@ -235,23 +239,53 @@ def regenerate_embeddings(
                     await server.embedding_service.clear_cache()
                     console.print("Cleared embedding cache")
 
+                # Drop and recreate the tools collection at the ACTIVE
+                # embedding dimension. Without this, stale pre-0.2.0 integer-id
+                # points survive and a dimension-mismatched collection rejects
+                # every upsert -- the exact conditions --force is meant to
+                # remediate.
+                if server.vector_store is not None:
+                    if (
+                        server.embedding_service is not None
+                        and server.embedding_service.embedding_dimension is not None
+                    ):
+                        dimension = server.embedding_service.embedding_dimension
+                    else:
+                        dimension = 384
+                    await server.vector_store.recreate_tools_collection(dimension)
+                    console.print(
+                        f"Recreated tools collection at {dimension} dimensions"
+                    )
+
             # Regenerate embeddings using the vector router's embedding service
             vector_router = (
                 server.routing_engine.routers.get("vector")
                 if server.routing_engine
                 else None
             )
+            store_ok: bool | None = None
             if vector_router is not None:
-                await vector_router.update_tool_embeddings(tools)
+                store_ok = await vector_router.update_tool_embeddings(tools)
+
+            await server.shutdown()
+
+            if vector_router is None:
+                console.print(
+                    "[red]✗ Current router doesn't support embedding updates[/red]"
+                )
+            elif store_ok:
                 console.print(
                     f"[green]✓ Successfully regenerated embeddings for {len(tools)} tools[/green]"
                 )
             else:
+                # update_tool_embeddings caught a real storage failure (e.g. a
+                # rejected upsert). Report it honestly instead of printing a
+                # false green checkmark, and exit non-zero.
                 console.print(
-                    "[red]✗ Current router doesn't support embedding updates[/red]"
+                    "[red]✗ Failed to store regenerated embeddings in the "
+                    "vector store (see logs above)[/red]"
                 )
-
-            await server.shutdown()
+                sys.exit(1)
 
         except Exception as e:
             console.print(f"[red]Regeneration failed: {e}[/red]")
@@ -259,6 +293,7 @@ def regenerate_embeddings(
 
             if force:  # Show full traceback in debug mode
                 traceback.print_exc()
+            sys.exit(1)
 
     asyncio.run(run_regeneration())
 
@@ -604,12 +639,27 @@ def _serve_stdio(
     logger = logging.getLogger(__name__)
     logger.info("Starting Meta MCP stdio server")
 
+    # The web UI is never available on the serve (stdio) path. Gradio's
+    # launch() prints "Running on local URL: ..." to *stdout*, which would
+    # corrupt the JSON-RPC channel, and it would bind an unrequested dashboard
+    # port. Force it off regardless of what the loaded config requested.
+    if server_config.web_ui.enabled:
+        logger.info(
+            "Web UI is not available in serve mode; disabling it "
+            "(use `meta-mcp start` for the dashboard)"
+        )
+        server_config.web_ui.enabled = False
+
     meta_server = MetaMCPServer(server_config, config)
     mcp_server = MCPStdioServer(meta_server)
 
     async def _run() -> None:
-        await meta_server.initialize()
+        # initialize() runs inside the try so the finally's shutdown()
+        # (idempotent and partial-init-safe) always runs -- a
+        # KeyboardInterrupt/CancelledError mid-init would otherwise orphan
+        # spawned child processes.
         try:
+            await meta_server.initialize()
             await mcp_server.run()
         finally:
             await meta_server.shutdown()

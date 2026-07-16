@@ -115,11 +115,13 @@ def test_main_uvx_help_still_shows_help(
 
 
 class _FakeVectorRouter:
-    def __init__(self) -> None:
+    def __init__(self, update_result: bool = True) -> None:
         self.update_calls: list[list[Tool]] = []
+        self.update_result = update_result
 
-    async def update_tool_embeddings(self, tools: list[Tool]) -> None:
+    async def update_tool_embeddings(self, tools: list[Tool]) -> bool:
         self.update_calls.append(list(tools))
+        return self.update_result
 
 
 class _FakeRoutingEngine:
@@ -128,11 +130,20 @@ class _FakeRoutingEngine:
 
 
 class _FakeEmbeddingService:
-    def __init__(self) -> None:
+    def __init__(self, embedding_dimension: int | None = 384) -> None:
         self.clear_cache_called = False
+        self.embedding_dimension = embedding_dimension
 
     async def clear_cache(self) -> None:
         self.clear_cache_called = True
+
+
+class _FakeVectorStore:
+    def __init__(self) -> None:
+        self.recreate_calls: list[int] = []
+
+    async def recreate_tools_collection(self, dimension: int) -> None:
+        self.recreate_calls.append(dimension)
 
 
 class _FakeMetaMCPServer:
@@ -143,10 +154,12 @@ class _FakeMetaMCPServer:
         tools: list[Tool],
         routers: dict[str, Any],
         embedding_service: Any = None,
+        vector_store: Any = None,
     ) -> None:
         self._tools = tools
         self._routers = routers
         self._embedding_service = embedding_service
+        self._vector_store = vector_store
         self.shutdown_called = False
 
     def __call__(
@@ -158,6 +171,7 @@ class _FakeMetaMCPServer:
         self.available_tools = self._tools
         self.routing_engine = _FakeRoutingEngine(self._routers)
         self.embedding_service = self._embedding_service
+        self.vector_store = self._vector_store
         return self
 
     async def initialize(self) -> None:
@@ -173,6 +187,7 @@ def _install_fake_server(
     tools: list[Tool] | None = None,
     routers: dict[str, Any] | None = None,
     embedding_service: Any = None,
+    vector_store: Any = None,
 ) -> _FakeMetaMCPServer:
     if tools is None:
         tools = [
@@ -180,8 +195,10 @@ def _install_fake_server(
         ]
     if routers is None:
         routers = {"vector": _FakeVectorRouter()}
+    if vector_store is None:
+        vector_store = _FakeVectorStore()
 
-    fake = _FakeMetaMCPServer(tools, routers, embedding_service)
+    fake = _FakeMetaMCPServer(tools, routers, embedding_service, vector_store)
     monkeypatch.setattr(loader_module, "load_config", lambda *a, **k: object())
     monkeypatch.setattr(meta_server_module, "MetaMCPServer", fake)
     return fake
@@ -278,6 +295,73 @@ def test_regenerate_embeddings_reports_when_vector_router_missing(
     assert fake.shutdown_called is True
 
 
+def test_regenerate_embeddings_force_recreates_collection_at_service_dimension(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`--force` must drop+recreate the tools collection at the ACTIVE
+    embedding dimension before re-embedding, so stale pre-0.2.0 points / a
+    dimension-mismatched collection are actually remediated.
+    """
+    vector_store = _FakeVectorStore()
+    embedding_service = _FakeEmbeddingService(embedding_dimension=768)
+    fake = _install_fake_server(
+        monkeypatch,
+        embedding_service=embedding_service,
+        vector_store=vector_store,
+    )
+
+    result = runner.invoke(main_module.app, ["regenerate-embeddings", "--force"])
+
+    assert result.exit_code == 0, result.output
+    assert vector_store.recreate_calls == [768]
+    assert "Recreated tools collection at 768 dimensions" in result.output
+    assert fake.shutdown_called is True
+
+
+def test_regenerate_embeddings_force_recreates_at_default_dimension_when_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With no embedding service, `--force` recreates at the 384 default."""
+    vector_store = _FakeVectorStore()
+    _install_fake_server(monkeypatch, embedding_service=None, vector_store=vector_store)
+
+    result = runner.invoke(main_module.app, ["regenerate-embeddings", "--force"])
+
+    assert result.exit_code == 0, result.output
+    assert vector_store.recreate_calls == [384]
+
+
+def test_regenerate_embeddings_without_force_does_not_recreate_collection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Non-force behavior is unchanged: the collection is never recreated."""
+    vector_store = _FakeVectorStore()
+    _install_fake_server(monkeypatch, vector_store=vector_store)
+
+    result = runner.invoke(main_module.app, ["regenerate-embeddings"])
+
+    assert result.exit_code == 0, result.output
+    assert vector_store.recreate_calls == []
+
+
+def test_regenerate_embeddings_store_failure_exits_nonzero_without_checkmark(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A storage failure (update_tool_embeddings -> False) must exit non-zero
+    and NOT print the green success checkmark.
+    """
+    fake = _install_fake_server(
+        monkeypatch, routers={"vector": _FakeVectorRouter(update_result=False)}
+    )
+
+    result = runner.invoke(main_module.app, ["regenerate-embeddings"])
+
+    assert result.exit_code == 1, result.output
+    assert "Successfully regenerated" not in result.output
+    assert "Failed to store regenerated embeddings" in result.output
+    assert fake.shutdown_called is True
+
+
 # ---------------------------------------------------------------------------
 # run: dead OptionInfo dance removed / plain values flow through unchanged
 # ---------------------------------------------------------------------------
@@ -344,3 +428,45 @@ def test_run_command_rejects_reload_flag(
 
 def test_run_with_reload_function_removed() -> None:
     assert not hasattr(main_module, "run_with_reload")
+
+
+# ---------------------------------------------------------------------------
+# serve (_serve_stdio): web UI is force-disabled on the stdio path
+# ---------------------------------------------------------------------------
+
+
+def test_serve_stdio_disables_web_ui_even_when_config_enables_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """`serve` must never leave the web UI enabled: Gradio's launch() prints to
+    stdout and would corrupt the JSON-RPC channel. Even a config that enables
+    the web UI must reach MetaMCPServer with `web_ui.enabled = False`.
+    """
+    config_yaml = tmp_path / "config.yaml"
+    config_yaml.write_text(
+        "server:\n  name: test\nweb_ui:\n  enabled: true\nlogging:\n  file: null\n"
+    )
+
+    captured: dict[str, Any] = {}
+
+    class FakeMetaServer:
+        def __init__(self, config: Any, config_path: str | None = None) -> None:
+            captured["config"] = config
+
+    class FakeMCPStdioServer:
+        def __init__(self, meta_server: Any) -> None:
+            pass
+
+    monkeypatch.setattr(main_module, "MetaMCPServer", FakeMetaServer)
+    monkeypatch.setattr(main_module, "MCPStdioServer", FakeMCPStdioServer)
+
+    def fake_run(coro: Any) -> None:
+        # Don't actually run the server; just close the coroutine cleanly so no
+        # "coroutine was never awaited" warning is emitted.
+        coro.close()
+
+    monkeypatch.setattr(main_module.asyncio, "run", fake_run)
+
+    main_module._serve_stdio(config=str(config_yaml), setup=False)
+
+    assert captured["config"].web_ui.enabled is False

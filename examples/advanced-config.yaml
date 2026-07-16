@@ -26,8 +26,11 @@ child_servers:
       READ_ONLY: "false"
 
   - name: "database-server"
+    # example placeholder — replace with your own server (mcp_database_server
+    # is not a real published package). Disabled so this example won't try to
+    # spawn a nonexistent child.
     command: ["python", "-m", "mcp_database_server", "--db-path", "${DB_PATH}"]
-    enabled: true
+    enabled: false
     documentation: "docs/tools/database.md"
     env:
       DB_PATH: "/app/data/database.db"

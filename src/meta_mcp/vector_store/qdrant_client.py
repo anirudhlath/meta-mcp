@@ -40,7 +40,9 @@ class QdrantVectorStore:
         """
         return str(uuid.uuid5(uuid.NAMESPACE_URL, tool_id))
 
-    async def initialize(self, dimension: int = 384) -> None:
+    async def initialize(
+        self, dimension: int = 384, create_if_missing: bool = True
+    ) -> None:
         """Initialize Qdrant client and create collections.
 
         Idempotent: several components (rag pipeline, vector router) share
@@ -55,6 +57,10 @@ class QdrantVectorStore:
                 from the active embedding backend's ``embedding_dimension``.
                 Defaults to 384 (the previous hardcoded value) when the
                 caller doesn't know the active embedding dimension.
+            create_if_missing: When ``False``, only connect -- never create
+                collections or emit dimension-mismatch warnings. Read-only
+                callers (e.g. ``debug-vector``) use this so inspecting a live
+                non-384 index doesn't create empty 384-dim collections.
         """
         if self.client is not None:
             self.logger.debug(
@@ -78,7 +84,8 @@ class QdrantVectorStore:
             await self._test_connection()
 
             # Create collections if they don't exist
-            await self._ensure_collections(dimension)
+            if create_if_missing:
+                await self._ensure_collections(dimension)
 
             self.logger.info(
                 "Qdrant vector store initialized",
@@ -496,6 +503,45 @@ class QdrantVectorStore:
             self.logger.error(
                 "Failed to delete collection", collection=collection_name, error=str(e)
             )
+
+    async def recreate_tools_collection(self, dimension: int) -> None:
+        """Drop and recreate the tools collection at the given vector size.
+
+        Used by ``regenerate-embeddings --force`` to remediate a stale tools
+        collection -- one carrying pre-0.2.0 integer-id points or configured
+        at the wrong dimension, whose upserts a re-embed would otherwise be
+        rejected by. Deletes the collection (best-effort) then creates a fresh
+        one at ``dimension``, so the subsequent re-embed writes into a clean,
+        correctly-sized collection.
+
+        Args:
+            dimension: Vector size for the recreated collection, taken from the
+                active embedding backend.
+
+        Raises:
+            RuntimeError: If the client is not initialized.
+        """
+        client = self.client
+        if client is None:
+            raise RuntimeError("Qdrant client is not initialized")
+
+        await self.delete_collection(self.tools_collection)
+
+        def create() -> None:
+            client.create_collection(
+                collection_name=self.tools_collection,
+                vectors_config=models.VectorParams(
+                    size=dimension,
+                    distance=models.Distance.COSINE,
+                ),
+            )
+
+        await asyncio.get_event_loop().run_in_executor(None, create)
+        self.logger.info(
+            f"Recreated collection {self.tools_collection}",
+            collection=self.tools_collection,
+            dimension=dimension,
+        )
 
     async def get_collection_info(self) -> dict[str, Any]:
         """Get information about collections.
