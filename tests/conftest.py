@@ -50,7 +50,7 @@ def sample_config_file(temp_dir) -> Path:
     """Create a sample configuration file for testing."""
     config_content = """
 server:
-  name: "test-meta-mcp-server"
+  name: "test-mcpdeck"
   host: "127.0.0.1"
   port: 3456
 

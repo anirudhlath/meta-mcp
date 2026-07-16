@@ -1,4 +1,4 @@
-"""Meta MCP Server implementation with full integration."""
+"""MCP Deck server implementation with full integration."""
 
 import asyncio
 import signal
@@ -126,7 +126,7 @@ class RoutingEngine:
 
 
 class MetaMCPServer:
-    """Meta MCP Server that intelligently routes requests to child servers."""
+    """MCP Deck server that intelligently routes requests to child servers."""
 
     def __init__(self, config: MetaMCPConfig, config_path: str | None = None):
         self.config = config
@@ -166,7 +166,7 @@ class MetaMCPServer:
                 ``regenerate-embeddings``, which owns the (single) embed pass
                 itself and would otherwise pay for embedding every tool twice.
         """
-        self.logger.info("Initializing Meta MCP Server")
+        self.logger.info("Initializing MCP Deck server")
 
         # Embedding service
         try:
@@ -271,7 +271,7 @@ class MetaMCPServer:
                 self.logger.warning("Web UI failed to start; continuing", error=str(e))
 
         self._running = True
-        self.logger.info("Meta MCP Server initialized successfully")
+        self.logger.info("MCP Deck server initialized successfully")
 
     async def _update_available_tools(self, embed_tools: bool = True) -> None:
         """Update available tools from child servers and generate embeddings.
@@ -303,7 +303,7 @@ class MetaMCPServer:
             self.logger.error("Failed to update available tools", error=str(e))
 
     async def run(self) -> None:
-        """Run the Meta MCP Server."""
+        """Run the MCP Deck server."""
         try:
             # Setup signal handlers for graceful shutdown
             for sig in [signal.SIGINT, signal.SIGTERM]:
@@ -314,7 +314,7 @@ class MetaMCPServer:
 
             self._running = True
             self.logger.info(
-                "Meta MCP Server started",
+                "MCP Deck server started",
                 host=self.config.server.host,
                 port=self.config.server.port,
                 strategy=self.config.strategy.primary,
@@ -388,7 +388,7 @@ class MetaMCPServer:
             return
         self._shutdown_complete = True
 
-        self.logger.info("Shutting down Meta MCP Server")
+        self.logger.info("Shutting down MCP Deck server")
         self._running = False
 
         try:
@@ -416,7 +416,7 @@ class MetaMCPServer:
         except Exception as e:
             self.logger.error("Error during shutdown", error=str(e))
 
-        self.logger.info("Meta MCP Server shutdown complete")
+        self.logger.info("MCP Deck server shutdown complete")
 
     async def list_tools(self) -> list[Tool]:
         """List all available tools from child servers.

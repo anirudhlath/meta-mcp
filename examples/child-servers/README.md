@@ -1,9 +1,9 @@
 # Example Child Server Configurations
 
 This directory documents real `child_servers` YAML entries for MCP servers that
-the Meta MCP Server can manage as subprocesses. Every example below uses only
+MCP Deck can manage as subprocesses. Every example below uses only
 fields that actually exist on `ChildServerConfig`
-(`src/meta_mcp/config/models.py`), which sets `model_config =
+(`src/mcpdeck/config/models.py`), which sets `model_config =
 ConfigDict(extra="forbid")` — an unknown field (e.g. a `description:` key)
 fails validation, it does not get silently ignored.
 
@@ -11,7 +11,7 @@ Validate any snippet you copy by dropping it into a config's `child_servers:`
 list and running:
 
 ```bash
-uv run meta-mcp validate-config path/to/your-config.yaml
+uv run mcpdeck validate-config path/to/your-config.yaml
 ```
 
 ## `ChildServerConfig` fields
@@ -84,7 +84,7 @@ documentation the `rag` routing strategy chunks and indexes.
 
 `${VAR}` references in `env` (and anywhere else in the YAML) are expanded from
 the parent process environment at load time — see `expand_env_vars` in
-`src/meta_mcp/config/loader.py`.
+`src/mcpdeck/config/loader.py`.
 
 ```yaml
 - name: "github-tools"
@@ -96,7 +96,7 @@ the parent process environment at load time — see `expand_env_vars` in
 
 ## Writing your own child server
 
-The Meta MCP Server manages child servers purely as subprocesses speaking MCP
+MCP Deck manages child servers purely as subprocesses speaking MCP
 over stdio (JSON-RPC, newline-framed) — it does not depend on any particular
 SDK or language. To write one:
 
@@ -120,7 +120,7 @@ Once your server runs standalone, point `command` at it:
 
 ## Health checks
 
-When running under `meta-mcp start` or `meta-mcp run`, the server owns a
+When running under `mcpdeck start` or `mcpdeck run`, the server owns a
 background loop (`MetaMCPServer._health_check_loop`) that calls
 `ChildServerManager.health_check()` every 30 seconds; a dead child process is
 restarted automatically (`ChildServerManager.restart_server`).
@@ -129,8 +129,8 @@ restarted automatically (`ChildServerManager.restart_server`).
 
 **Server won't start:** run the `command` list directly in a shell first —
 most failures (missing binary, bad args, missing env var) reproduce outside
-Meta MCP Server too.
+MCP Deck too.
 
 **Tools not found:** confirm the server is `enabled: true` and check
-`meta-mcp` logs for the child's stderr output; a child that fails its
+`mcpdeck` logs for the child's stderr output; a child that fails its
 `initialize` handshake exposes no tools.

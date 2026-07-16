@@ -1,20 +1,20 @@
 ---
 name: verify
-description: Build, run, and drive meta-mcp end-to-end to verify changes — MCP stdio surface via the SDK client, dashboard via HTTP, CLI via subcommands.
+description: Build, run, and drive mcpdeck end-to-end to verify changes — MCP stdio surface via the SDK client, dashboard via HTTP, CLI via subcommands.
 ---
 
-# Verifying meta-mcp
+# Verifying mcpdeck
 
 ## Surfaces
 
-1. **MCP stdio server** (`meta-mcp serve`) — the core product surface. Drive it with the real MCP SDK client, never by unit-importing:
+1. **MCP stdio server** (`mcpdeck serve`) — the core product surface. Drive it with the real MCP SDK client, never by unit-importing:
 
    ```python
    from mcp import ClientSession, StdioServerParameters
    from mcp.client.stdio import stdio_client
    params = StdioServerParameters(
        command="uv",
-       args=["run", "--project", "<repo>", "meta-mcp", "serve", "--no-setup",
+       args=["run", "--project", "<repo>", "mcpdeck", "serve", "--no-setup",
              "--config", "<cfg.yaml>", "--mcp-servers-json", "<servers.json>"],
        cwd="<repo>",
    )
@@ -26,10 +26,10 @@ description: Build, run, and drive meta-mcp end-to-end to verify changes — MCP
    Serve works WITHOUT Qdrant (resilient init → fallback routing); with Qdrant up,
    assert `strategy=vector` appears in the log file to prove the primary path.
 
-2. **Dashboard** (`meta-mcp --config meta-server.yaml --no-setup`) — Gradio on
+2. **Dashboard** (`mcpdeck --config mcpdeck.yaml --no-setup`) — Gradio on
    localhost:8080; ready when `curl -s http://localhost:8080/` returns 200 (~7s).
 
-3. **CLI** — `uv run meta-mcp <cmd>`; check exit codes WITHOUT pipes
+3. **CLI** — `uv run mcpdeck <cmd>`; check exit codes WITHOUT pipes
    (`cmd >/dev/null 2>&1; echo $?`): bad config → 1, unknown flag → 2,
    `validate-config` on a yaml with a bogus field → 1 (extra_forbidden),
    `health` with infra down → 1.
@@ -47,7 +47,7 @@ description: Build, run, and drive meta-mcp end-to-end to verify changes — MCP
 
 - Unknown tool call → `isError=True`, "Unknown tool: ..."; session must survive.
 - `find_tools` with no `query` → clean error; `max_results` 0/negative → 0 / unlimited.
-- After the client exits: `pgrep -fl "stub_child_server|mcp-server-fetch|meta-mcp serve"`
+- After the client exits: `pgrep -fl "stub_child_server|mcp-server-fetch|mcpdeck serve"`
   must be empty (no orphaned children).
 - Serve with a config that has `web_ui.enabled: true` → first stdout line must be
   pure JSON (initialize response) and port 8080 must stay unbound.

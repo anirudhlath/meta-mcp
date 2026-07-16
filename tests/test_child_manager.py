@@ -8,11 +8,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from meta_mcp.child_servers.client import ChildServerClient
-from meta_mcp.child_servers.manager import ChildServerManager
-from meta_mcp.config.models import ChildServerConfig, MetaMCPConfig
-from meta_mcp.server.meta_server import MetaMCPServer
-from meta_mcp.utils.logging import get_logger
+from mcpdeck.child_servers.client import ChildServerClient
+from mcpdeck.child_servers.manager import ChildServerManager
+from mcpdeck.config.models import ChildServerConfig, MetaMCPConfig
+from mcpdeck.server.meta_server import MetaMCPServer
+from mcpdeck.utils.logging import get_logger
 
 STUB_CHILD = Path(__file__).resolve().parent / "fixtures" / "stub_child_server.py"
 
@@ -65,7 +65,7 @@ class TestChildServerManager:
         with (
             patch("asyncio.create_subprocess_exec") as mock_subprocess,
             patch(
-                "meta_mcp.child_servers.manager.ChildServerClient"
+                "mcpdeck.child_servers.manager.ChildServerClient"
             ) as mock_client_class,
         ):
             mock_process = AsyncMock()

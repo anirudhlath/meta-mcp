@@ -1,8 +1,8 @@
 """North-bound MCP stdio server.
 
-Exposes a :class:`~meta_mcp.server.meta_server.MetaMCPServer` over the MCP
+Exposes a :class:`~mcpdeck.server.meta_server.MetaMCPServer` over the MCP
 protocol via stdio so that MCP clients (Claude Desktop / Claude Code) can
-connect to ``meta-mcp serve``.
+connect to ``mcpdeck serve``.
 
 Child tools are published under a sanitized ``{server}__{tool}`` namespace, and
 a built-in ``find_tools`` meta tool surfaces the intelligent tool-selection
@@ -58,7 +58,7 @@ class MCPStdioServer:
     def __init__(self, meta_server: MetaMCPServer) -> None:
         self.meta_server = meta_server
         self.logger = get_logger(__name__)
-        self.server: Server = Server("meta-mcp")
+        self.server: Server = Server("mcpdeck")
         self._register_handlers()
 
     def _register_handlers(self) -> None:

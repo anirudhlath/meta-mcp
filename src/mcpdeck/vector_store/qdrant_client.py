@@ -143,7 +143,7 @@ class QdrantVectorStore:
                 An *existing* collection is never recreated automatically --
                 if its configured size doesn't match, a warning is logged
                 telling the operator to run
-                ``meta-mcp regenerate-embeddings --force``.
+                ``mcpdeck regenerate-embeddings --force``.
         """
         client = self.client
         if client is None:
@@ -160,7 +160,7 @@ class QdrantVectorStore:
                         f"produces {vector_size}-dim vectors. Searches and "
                         "upserts against this collection will fail or "
                         "silently misbehave. Run "
-                        "`meta-mcp regenerate-embeddings --force` to rebuild "
+                        "`mcpdeck regenerate-embeddings --force` to rebuild "
                         "it with the correct dimension.",
                         collection=collection_name,
                         existing_size=existing_size,

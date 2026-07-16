@@ -4,11 +4,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from meta_mcp.config.models import MetaMCPConfig, Tool
-from meta_mcp.routing.base import SelectionContext
-from meta_mcp.routing.llm_router import LLMRouter
-from meta_mcp.routing.rag_router import RAGRouter
-from meta_mcp.routing.vector_router import VectorSearchRouter
+from mcpdeck.config.models import MetaMCPConfig, Tool
+from mcpdeck.routing.base import SelectionContext
+from mcpdeck.routing.llm_router import LLMRouter
+from mcpdeck.routing.rag_router import RAGRouter
+from mcpdeck.routing.vector_router import VectorSearchRouter
 
 
 class TestVectorRouter:

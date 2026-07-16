@@ -10,7 +10,7 @@ RED='\033[0;31m'
 BLUE='\033[0;34m'
 NC='\033[0m'
 
-CONTAINER_NAME="qdrant-meta-mcp"
+CONTAINER_NAME="qdrant-mcpdeck"
 IMAGE_NAME="qdrant/qdrant:latest"
 STORAGE_DIR="./qdrant_storage"
 

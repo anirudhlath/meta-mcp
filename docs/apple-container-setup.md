@@ -1,6 +1,6 @@
 # Running Qdrant with Apple Container Framework
 
-This guide explains how to use Apple's new container framework as an alternative to Docker for running Qdrant with Meta MCP.
+This guide explains how to use Apple's new container framework as an alternative to Docker for running Qdrant with MCP Deck.
 
 ## Prerequisites
 
@@ -34,9 +34,9 @@ This guide explains how to use Apple's new container framework as an alternative
    ./scripts/qdrant-apple-container.sh status
    ```
 
-4. **Run Meta MCP with Apple container config**:
+4. **Run MCP Deck with Apple container config**:
    ```bash
-   uv run meta-mcp run --config config/meta-server-apple.yaml --web-ui
+   uv run mcpdeck run --config config/meta-server-apple.yaml --web-ui
    ```
 
 ## Important Notes
@@ -89,11 +89,11 @@ The `qdrant-apple-container.sh` script provides full lifecycle management:
 
 ### Apple Container Configuration
 - `config/apple-container-qdrant.yaml` - Container definition
-- `config/meta-server-apple.yaml` - Meta MCP config for Apple container
+- `config/meta-server-apple.yaml` - MCP Deck config for Apple container
 
 ### Docker Configuration (existing)
 - `docker-compose.yml` - Docker Compose setup
-- `config/meta-server.yaml` - Meta MCP config for Docker
+- `config/meta-server.yaml` - MCP Deck config for Docker
 
 ## Switching Between Docker and Apple Container
 
@@ -104,7 +104,7 @@ docker-compose down
 
 # Start with Apple container
 ./scripts/qdrant-apple-container.sh start
-uv run meta-mcp --config config/meta-server-apple.yaml
+uv run mcpdeck --config config/meta-server-apple.yaml
 ```
 
 ### From Apple Container to Docker:
@@ -114,7 +114,7 @@ uv run meta-mcp --config config/meta-server-apple.yaml
 
 # Start with Docker
 docker-compose up -d
-uv run meta-mcp --config config/meta-server.yaml
+uv run mcpdeck --config config/meta-server.yaml
 ```
 
 ## Persistent Storage
@@ -181,4 +181,4 @@ As Apple's container framework matures:
   - You need mature tooling and extensive ecosystem
   - You require full networking capabilities
 
-Both options are fully supported by Meta MCP and can be switched between as needed.
+Both options are fully supported by MCP Deck and can be switched between as needed.

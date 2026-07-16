@@ -14,7 +14,7 @@
 - A real child MCP server configured so there are tools to embed
 
 ## Test Steps
-1. Start `meta-mcp start` (or `serve`) with `embeddings.lm_studio_endpoint:
+1. Start `mcpdeck start` (or `serve`) with `embeddings.lm_studio_endpoint:
    "http://localhost:1234/v1"` and `lm_studio_model` matching the
    currently-loaded LM Studio model. Confirm `_initialize_lm_studio` logs
    "LM Studio embedding service connected successfully" with the correct
@@ -33,12 +33,12 @@
 5. Restart the server and confirm `_ensure_collections` detects the
    existing collection's vector size doesn't match the new active
    dimension, and logs the warning telling the operator to run
-   `meta-mcp regenerate-embeddings --force` (check logs for
+   `mcpdeck regenerate-embeddings --force` (check logs for
    `existing_size`/`active_size` fields).
 6. Confirm that, in this mismatched state, vector search / tool selection
    degrades gracefully (returns empty/low-confidence results or a clear
    error) rather than crashing the server.
-7. Run `uv run meta-mcp regenerate-embeddings --force` and confirm it:
+7. Run `uv run mcpdeck regenerate-embeddings --force` and confirm it:
    clears embeddings on the in-memory tools, clears the on-disk embedding
    cache (`clear_cache`), then successfully re-embeds every discovered tool
    at the new (768) dimension and re-upserts to Qdrant.
@@ -64,4 +64,4 @@
   behavior) and a real dimension-mismatched Qdrant collection.
 - Also worth checking `health/dependency_checker.py::check_lm_studio_connectivity`
   and `get_available_models` against the real LM Studio `/v1/models`
-  endpoint via `uv run meta-mcp health --output-format json`.
+  endpoint via `uv run mcpdeck health --output-format json`.

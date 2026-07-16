@@ -2,7 +2,7 @@
 # This configuration is designed for Apple's container framework
 # which supports OCI-compliant images
 
-name: qdrant-meta-mcp
+name: qdrant-mcpdeck
 image: qdrant/qdrant:latest
 
 # Port mappings

@@ -1,4 +1,4 @@
-"""Main entry point for Meta MCP Server."""
+"""Main entry point for MCP Deck."""
 
 import asyncio
 import contextlib
@@ -20,8 +20,12 @@ from .utils.logging import setup_logging
 
 console = Console()
 app = typer.Typer(
-    name="meta-mcp",
-    help="Intelligent MCP router with automatic tool selection. Run 'meta-mcp' for automatic setup.",
+    name="mcpdeck",
+    help=(
+        "MCP Deck -- your command deck for MCP servers. Intelligent MCP "
+        "router with automatic tool selection. Run 'mcpdeck' for automatic "
+        "setup."
+    ),
     no_args_is_help=False,  # Changed to allow no-args execution
 )
 
@@ -100,7 +104,7 @@ def run_server(
         help="Log level (DEBUG, INFO, WARNING, ERROR)",
     ),
 ) -> None:
-    """Start the Meta MCP Server."""
+    """Start the MCP Deck server."""
 
     # Load configuration
     server_config = _load_config_or_exit(config, mcp_servers_json, console)
@@ -118,7 +122,7 @@ def run_server(
     setup_logging(server_config.logging)
     logger = logging.getLogger(__name__)
 
-    logger.info("Starting Meta MCP Server")
+    logger.info("Starting MCP Deck server")
     logger.info(f"Configuration: {config or 'default'}")
     logger.info(f"Web UI: {'enabled' if server_config.web_ui.enabled else 'disabled'}")
 
@@ -343,7 +347,7 @@ def regenerate_embeddings(
 @app.command()
 def init_config(
     output: str = typer.Option(
-        "meta-server.yaml",
+        "mcpdeck.yaml",
         "--output",
         "-o",
         help="Output configuration file path",
@@ -457,8 +461,13 @@ def health(
 
 def find_config_files() -> tuple[str | None, str | None]:
     """Find configuration files in standard locations."""
-    # Look for main config
+    # Look for main config. New mcpdeck-branded paths are searched first;
+    # the meta-mcp-era paths remain as a back-compat fallback for existing
+    # installs so they keep working unmodified after the rename.
     config_paths = [
+        "config/mcpdeck.yaml",
+        "mcpdeck.yaml",
+        os.path.expanduser("~/.mcpdeck/config.yaml"),
         "config/meta-server.yaml",
         "meta-server.yaml",
         os.path.expanduser("~/.meta-mcp/config.yaml"),
@@ -497,7 +506,7 @@ async def auto_setup() -> bool:
     try:
         from .health.setup_manager import SetupManager
 
-        console.print("[blue]Setting up meta-mcp infrastructure...[/blue]")
+        console.print("[blue]Setting up MCP Deck infrastructure...[/blue]")
 
         setup_manager = SetupManager(console)
 
@@ -530,7 +539,7 @@ def _start_server(
     log_level: str = "INFO",
     setup: bool = True,
 ) -> None:
-    """Internal function to start Meta MCP Server with automatic setup."""
+    """Internal function to start MCP Deck with automatic setup."""
 
     # Auto-detect config files if not provided
     if config is None or mcp_servers_json is None:
@@ -540,7 +549,7 @@ def _start_server(
         if mcp_servers_json is None:
             mcp_servers_json = auto_mcp_json
 
-    console.print("[blue]Starting Meta MCP...[/blue]")
+    console.print("[blue]Starting MCP Deck...[/blue]")
 
     if config:
         console.print(f"Using config: {config}")
@@ -574,7 +583,7 @@ def _start_server(
     setup_logging(server_config.logging)
     logger = logging.getLogger(__name__)
 
-    logger.info("Starting Meta MCP Server")
+    logger.info("Starting MCP Deck server")
     logger.info(f"Configuration: {config or 'default'}")
     logger.info(f"Web UI: {'enabled' if server_config.web_ui.enabled else 'disabled'}")
 
@@ -629,7 +638,7 @@ def start(
         help="Automatically setup infrastructure",
     ),
 ) -> None:
-    """Start Meta MCP with automatic setup (uvx-friendly command)."""
+    """Start MCP Deck with automatic setup (uvx-friendly command)."""
     _start_server(
         config=config,
         mcp_servers_json=mcp_servers_json,
@@ -669,7 +678,7 @@ def _serve_stdio(
     # Console logs must go to stderr; file logging is unchanged.
     setup_logging(server_config.logging, console_stderr=True)
     logger = logging.getLogger(__name__)
-    logger.info("Starting Meta MCP stdio server")
+    logger.info("Starting MCP Deck stdio server")
 
     # The web UI is never available on the serve (stdio) path. Gradio's
     # launch() prints "Running on local URL: ..." to *stdout*, which would
@@ -678,7 +687,7 @@ def _serve_stdio(
     if server_config.web_ui.enabled:
         logger.info(
             "Web UI is not available in serve mode; disabling it "
-            "(use `meta-mcp start` for the dashboard)"
+            "(use `mcpdeck start` for the dashboard)"
         )
         server_config.web_ui.enabled = False
 
@@ -759,7 +768,7 @@ def main_uvx() -> None:
             setup=True,
         )
     else:
-        # Documented invocations like `meta-mcp --config x.yaml --web-ui` pass
+        # Documented invocations like `mcpdeck --config x.yaml --web-ui` pass
         # options with no explicit subcommand; Typer would otherwise reject
         # them as unknown top-level options. Insert the implicit `start`
         # subcommand, unless the first argument is a recognized top-level

@@ -5,7 +5,7 @@
 **Type:** regression, integration
 
 ## Prerequisites
-- A pre-0.2.0 build of meta-mcp (checkout the commit just before this
+- A pre-0.2.0 build of mcpdeck (checkout the commit just before this
   release, `a05c421`, or an old installed version) with its own
   `./qdrant_storage` populated by running it against real child servers for
   a while, so the tools collection has the old per-process salted-hash
@@ -23,13 +23,13 @@
    count.
 2. Stop the old build. Check out this release (`91d2c04`, `feat/mcp-server-v0.2.0`)
    against the *same* `./qdrant_storage` volume/data — do not wipe it.
-3. Run `uv run meta-mcp health` and confirm it detects the running Qdrant
+3. Run `uv run mcpdeck health` and confirm it detects the running Qdrant
    without errors; note whatever collection info it reports.
-4. Start the new server normally (`meta-mcp start` or `serve`) and confirm
+4. Start the new server normally (`mcpdeck start` or `serve`) and confirm
    it does not crash on the old duplicated points, but per the "Upgrading
    from before v0.2.0" README note, do not expect vector search quality to
    be correct yet.
-5. Run `uv run meta-mcp regenerate-embeddings --force` per the documented
+5. Run `uv run mcpdeck regenerate-embeddings --force` per the documented
    upgrade step. Confirm it completes successfully against the legacy data
    (clears cache, clears embeddings, re-embeds, re-upserts using the new
    deterministic `uuid5`-based point IDs).

@@ -1,5 +1,5 @@
 server:
-  name: meta-mcp-server
+  name: mcpdeck
   port: 3456
   host: localhost
 web_ui:
@@ -42,7 +42,7 @@ rag:
 # Use --mcp-servers-json flag to specify the MCP servers configuration
 logging:
   level: INFO
-  file: ./logs/meta-server.log
+  file: ./logs/mcpdeck.log
   max_files: 5
   max_size_mb: 10
   console: true

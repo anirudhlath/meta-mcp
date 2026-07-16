@@ -10,7 +10,7 @@ permissions in `docker-compose.yml`, and (2) make `install.sh` not depend on
    the container user, the container may be unable to write there, so file
    logging silently fails. A README note (and/or a compose tweak) should call
    this out.
-2. `install.sh:100` runs `timeout 10 uv run meta-mcp health ...`. `timeout(1)`
+2. `install.sh:100` runs `timeout 10 uv run mcpdeck health ...`. `timeout(1)`
    is a GNU coreutils binary present on Linux but **not** on stock macOS (it
    ships as `gtimeout` via `brew install coreutils`). On macOS the line fails
    with "command not found", breaking the post-install health probe.

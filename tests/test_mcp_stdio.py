@@ -1,8 +1,8 @@
-"""Tests for the north-bound MCP stdio server (``meta-mcp serve``).
+"""Tests for the north-bound MCP stdio server (``mcpdeck serve``).
 
 Unit tests exercise name mapping/sanitization, the ``find_tools`` meta tool,
 and unknown-tool handling against a fake meta server. The integration test
-spawns the real ``meta-mcp serve`` process and drives it with the MCP SDK
+spawns the real ``mcpdeck serve`` process and drives it with the MCP SDK
 client end to end -- proving a client can list and call child tools with no
 Qdrant/Docker running (resilient init).
 """
@@ -17,8 +17,8 @@ from typing import Any
 
 import pytest
 
-from meta_mcp.config.models import Tool
-from meta_mcp.server.mcp_stdio import (
+from mcpdeck.config.models import Tool
+from mcpdeck.server.mcp_stdio import (
     FIND_TOOLS_NAME,
     MCPStdioServer,
     public_tool_name,
@@ -205,14 +205,14 @@ async def test_find_tools_requires_query() -> None:
 
 
 # --------------------------------------------------------------------------
-# End-to-end integration test: real `meta-mcp serve` over stdio
+# End-to-end integration test: real `mcpdeck serve` over stdio
 # --------------------------------------------------------------------------
 
 
 @pytest.mark.integration
 @pytest.mark.asyncio
 async def test_serve_stdio_end_to_end(tmp_path: Path) -> None:
-    """Spawn `meta-mcp serve` and drive it with the MCP SDK client.
+    """Spawn `mcpdeck serve` and drive it with the MCP SDK client.
 
     Must pass with no Qdrant/Docker running: resilient init keeps the server
     up and exposes the stub child's tools.
@@ -231,7 +231,7 @@ async def test_serve_stdio_end_to_end(tmp_path: Path) -> None:
     config_yaml = tmp_path / "config.yaml"
     config_yaml.write_text(
         "server:\n"
-        "  name: test-meta-mcp\n"
+        "  name: test-mcpdeck\n"
         "web_ui:\n"
         "  enabled: true\n"
         f"  port: {web_ui_port}\n"
@@ -258,7 +258,7 @@ async def test_serve_stdio_end_to_end(tmp_path: Path) -> None:
         command="uv",
         args=[
             "run",
-            "meta-mcp",
+            "mcpdeck",
             "serve",
             "--no-setup",
             "--config",
@@ -274,7 +274,7 @@ async def test_serve_stdio_end_to_end(tmp_path: Path) -> None:
         async with ClientSession(read, write) as session:
             # A clean initialize proves stdout was not corrupted by Gradio.
             init_result = await asyncio.wait_for(session.initialize(), timeout=90)
-            assert init_result.serverInfo.name == "meta-mcp"
+            assert init_result.serverInfo.name == "mcpdeck"
 
             # Web UI must be force-disabled on the serve path even though the
             # config enabled it -- nothing should be bound to its port.

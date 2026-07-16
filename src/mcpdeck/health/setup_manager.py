@@ -1,4 +1,4 @@
-"""System setup and initialization for Meta MCP Server."""
+"""System setup and initialization for MCP Deck."""
 
 import asyncio
 import os
@@ -283,12 +283,12 @@ class SetupManager:
         """Create required directories.
 
         Args:
-            config: Meta MCP configuration.
+            config: MCP Deck configuration.
 
         Returns:
             Dict mapping directory paths to creation success.
         """
-        log_file_path = Path(config.logging.file or "./logs/meta-server.log")
+        log_file_path = Path(config.logging.file or "./logs/mcpdeck.log")
         required_dirs_list: list[Path | None] = [
             log_file_path.parent,
             Path(config.embeddings.cache_dir),
@@ -321,7 +321,7 @@ class SetupManager:
         """Initialize Qdrant collections.
 
         Args:
-            config: Meta MCP configuration.
+            config: MCP Deck configuration.
 
         Returns:
             Dict mapping collection names to creation success.

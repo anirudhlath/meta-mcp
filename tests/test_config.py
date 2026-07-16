@@ -1,7 +1,7 @@
 """Tests for configuration system."""
 
-from meta_mcp.config.loader import expand_env_vars, load_config, save_config
-from meta_mcp.config.models import MetaMCPConfig
+from mcpdeck.config.loader import expand_env_vars, load_config, save_config
+from mcpdeck.config.models import MetaMCPConfig
 
 
 class TestConfigLoader:
@@ -26,7 +26,7 @@ class TestConfigLoader:
         """Test loading default configuration when no file exists."""
         config = load_config(None)
         assert isinstance(config, MetaMCPConfig)
-        assert config.server.name == "meta-mcp-server"
+        assert config.server.name == "mcpdeck"
         assert config.strategy.primary == "vector"
 
     def test_config_validation(self):
@@ -65,7 +65,7 @@ class TestConfigModels:
 
     def test_child_server_config(self):
         """Test child server configuration."""
-        from meta_mcp.config.models import ChildServerConfig
+        from mcpdeck.config.models import ChildServerConfig
 
         config = ChildServerConfig(
             name="test-server", command=["uvx", "test-package"], env={"TEST": "value"}
@@ -77,7 +77,7 @@ class TestConfigModels:
 
     def test_strategy_config(self):
         """Test strategy configuration."""
-        from meta_mcp.config.models import StrategyConfig
+        from mcpdeck.config.models import StrategyConfig
 
         config = StrategyConfig(primary="rag", fallback="vector", max_tools=5)
 
@@ -87,7 +87,7 @@ class TestConfigModels:
 
     def test_tool_model(self):
         """Test tool model."""
-        from meta_mcp.config.models import Tool
+        from mcpdeck.config.models import Tool
 
         tool = Tool(
             id="server.tool",

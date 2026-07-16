@@ -1,13 +1,13 @@
-"""Integration tests for the complete Meta MCP Server system."""
+"""Integration tests for the complete MCP Deck system."""
 
 import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from meta_mcp.config.models import ChildServerConfig, MetaMCPConfig
-from meta_mcp.routing.base import SelectionContext
-from meta_mcp.server.meta_server import MetaMCPServer, RoutingEngine
+from mcpdeck.config.models import ChildServerConfig, MetaMCPConfig
+from mcpdeck.routing.base import SelectionContext
+from mcpdeck.server.meta_server import MetaMCPServer, RoutingEngine
 
 
 class TestMetaMCPServerIntegration:
@@ -35,19 +35,19 @@ class TestMetaMCPServerIntegration:
 
     @pytest.fixture
     def server(self, config):
-        """Create Meta MCP Server instance."""
+        """Create MCP Deck server instance."""
         return MetaMCPServer(config)
 
     @pytest.mark.asyncio
     async def test_server_initialization(self, server):
         """Test complete server initialization."""
         with (
-            patch("meta_mcp.server.meta_server.ChildServerManager") as mock_manager,
-            patch("meta_mcp.server.meta_server.EmbeddingService") as mock_embedding,
-            patch("meta_mcp.server.meta_server.QdrantVectorStore") as mock_vector,
-            patch("meta_mcp.server.meta_server.LMStudioClient") as mock_llm,
-            patch("meta_mcp.server.meta_server.RAGPipeline") as mock_rag,
-            patch("meta_mcp.server.meta_server.GradioWebInterface") as mock_web,
+            patch("mcpdeck.server.meta_server.ChildServerManager") as mock_manager,
+            patch("mcpdeck.server.meta_server.EmbeddingService") as mock_embedding,
+            patch("mcpdeck.server.meta_server.QdrantVectorStore") as mock_vector,
+            patch("mcpdeck.server.meta_server.LMStudioClient") as mock_llm,
+            patch("mcpdeck.server.meta_server.RAGPipeline") as mock_rag,
+            patch("mcpdeck.server.meta_server.GradioWebInterface") as mock_web,
         ):
             # Setup mocks
             for mock in [
@@ -86,7 +86,7 @@ class TestMetaMCPServerIntegration:
         `update_tool_embeddings` -- this is the double-embed that
         `regenerate-embeddings` avoids by owning the single embed pass itself.
         """
-        from meta_mcp.config.models import Tool
+        from mcpdeck.config.models import Tool
 
         config.web_ui.enabled = False  # don't launch Gradio in a unit test
         discovered = [
@@ -112,12 +112,12 @@ class TestMetaMCPServerIntegration:
                 return None
 
         with (
-            patch("meta_mcp.server.meta_server.EmbeddingService") as mock_embedding,
-            patch("meta_mcp.server.meta_server.QdrantVectorStore") as mock_vector,
-            patch("meta_mcp.server.meta_server.LMStudioClient") as mock_llm,
-            patch("meta_mcp.server.meta_server.RAGPipeline") as mock_rag,
-            patch("meta_mcp.server.meta_server.ChildServerManager", FakeChildManager),
-            patch("meta_mcp.server.meta_server.RoutingEngine", FakeRoutingEngine),
+            patch("mcpdeck.server.meta_server.EmbeddingService") as mock_embedding,
+            patch("mcpdeck.server.meta_server.QdrantVectorStore") as mock_vector,
+            patch("mcpdeck.server.meta_server.LMStudioClient") as mock_llm,
+            patch("mcpdeck.server.meta_server.RAGPipeline") as mock_rag,
+            patch("mcpdeck.server.meta_server.ChildServerManager", FakeChildManager),
+            patch("mcpdeck.server.meta_server.RoutingEngine", FakeRoutingEngine),
         ):
             for mock in [mock_embedding, mock_vector, mock_llm, mock_rag]:
                 inst = AsyncMock()
@@ -146,15 +146,15 @@ class TestMetaMCPServerIntegration:
 
         with (
             patch.multiple(
-                "meta_mcp.routing.vector_router.VectorSearchRouter",
+                "mcpdeck.routing.vector_router.VectorSearchRouter",
                 initialize=AsyncMock(),
             ),
             patch.multiple(
-                "meta_mcp.routing.llm_router.LLMRouter",
+                "mcpdeck.routing.llm_router.LLMRouter",
                 initialize=AsyncMock(),
             ),
             patch.multiple(
-                "meta_mcp.routing.rag_router.RAGRouter",
+                "mcpdeck.routing.rag_router.RAGRouter",
                 initialize=AsyncMock(),
             ),
         ):
@@ -320,14 +320,14 @@ class TestMetaMCPServerIntegration:
         # aborting. (The other components are mocked so init stays fast.)
         with (
             patch(
-                "meta_mcp.server.meta_server.EmbeddingService",
+                "mcpdeck.server.meta_server.EmbeddingService",
                 side_effect=Exception("Init failed"),
             ),
-            patch("meta_mcp.server.meta_server.QdrantVectorStore") as mock_vector,
-            patch("meta_mcp.server.meta_server.LMStudioClient") as mock_llm,
-            patch("meta_mcp.server.meta_server.RAGPipeline") as mock_rag,
-            patch("meta_mcp.server.meta_server.ChildServerManager") as mock_manager,
-            patch("meta_mcp.server.meta_server.GradioWebInterface") as mock_web,
+            patch("mcpdeck.server.meta_server.QdrantVectorStore") as mock_vector,
+            patch("mcpdeck.server.meta_server.LMStudioClient") as mock_llm,
+            patch("mcpdeck.server.meta_server.RAGPipeline") as mock_rag,
+            patch("mcpdeck.server.meta_server.ChildServerManager") as mock_manager,
+            patch("mcpdeck.server.meta_server.GradioWebInterface") as mock_web,
         ):
             for mock in [mock_vector, mock_llm, mock_rag, mock_manager, mock_web]:
                 instance = AsyncMock()

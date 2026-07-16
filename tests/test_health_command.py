@@ -6,9 +6,9 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from rich.console import Console
 
-from meta_mcp.config.models import MetaMCPConfig
-from meta_mcp.health.checker import HealthChecker, HealthStatus
-from meta_mcp.health.dependency_checker import DependencyChecker
+from mcpdeck.config.models import MetaMCPConfig
+from mcpdeck.health.checker import HealthChecker, HealthStatus
+from mcpdeck.health.dependency_checker import DependencyChecker
 
 
 class _RecordingResponse:
@@ -79,7 +79,7 @@ class TestHealthChecker:
     @pytest.mark.asyncio
     async def test_configuration_check_valid(self, health_checker):
         """Test configuration check with valid config."""
-        with patch("meta_mcp.health.checker.load_config") as mock_load:
+        with patch("mcpdeck.health.checker.load_config") as mock_load:
             mock_load.return_value = MetaMCPConfig()
 
             config = await health_checker._check_configuration("test-config.yaml")
@@ -92,7 +92,7 @@ class TestHealthChecker:
     @pytest.mark.asyncio
     async def test_configuration_check_invalid(self, health_checker):
         """Test configuration check with invalid config."""
-        with patch("meta_mcp.health.checker.load_config") as mock_load:
+        with patch("mcpdeck.health.checker.load_config") as mock_load:
             mock_load.side_effect = Exception("Invalid config")
 
             config = await health_checker._check_configuration("bad-config.yaml")
@@ -164,7 +164,7 @@ class TestHealthChecker:
     async def test_json_output_generation(self, health_checker):
         """Test JSON output generation."""
         # Add some mock results
-        from meta_mcp.health.checker import HealthResult
+        from mcpdeck.health.checker import HealthResult
 
         health_checker.results = [
             HealthResult("Test", HealthStatus.PASS, "Test message"),
@@ -182,7 +182,7 @@ class TestHealthChecker:
     @pytest.mark.asyncio
     async def test_summary_generation(self, health_checker):
         """Test summary generation."""
-        from meta_mcp.health.checker import HealthResult
+        from mcpdeck.health.checker import HealthResult
 
         health_checker.results = [
             HealthResult("Test1", HealthStatus.PASS, "Pass"),
@@ -236,7 +236,7 @@ class TestExitCodeContract:
 
     @pytest.mark.asyncio
     async def test_text_mode_result_contains_summary_issues_found(self, health_checker):
-        from meta_mcp.health.checker import HealthResult
+        from mcpdeck.health.checker import HealthResult
 
         health_checker.results = [
             HealthResult("Test", HealthStatus.FAIL, "boom"),
@@ -251,7 +251,7 @@ class TestExitCodeContract:
     async def test_json_mode_result_still_contains_summary_issues_found(
         self, health_checker
     ):
-        from meta_mcp.health.checker import HealthResult
+        from mcpdeck.health.checker import HealthResult
 
         health_checker.results = [
             HealthResult("Test", HealthStatus.FAIL, "boom"),
@@ -267,7 +267,7 @@ class TestExitCodeContract:
         self, health_checker
     ):
         """Both formats must expose the summary under the same key/shape."""
-        from meta_mcp.health.checker import HealthResult
+        from mcpdeck.health.checker import HealthResult
 
         health_checker.results = [
             HealthResult("Test", HealthStatus.PASS, "ok"),

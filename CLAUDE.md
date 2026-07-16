@@ -1,7 +1,7 @@
 # CLAUDE.md
 
-Project-level instructions for working in this repo. Package `meta_mcp`,
-console script `meta-mcp`, Python 3.11+, dependency/task runner `uv`.
+Project-level instructions for working in this repo. Package `mcpdeck`,
+console script `mcpdeck`, Python 3.11+, dependency/task runner `uv`.
 
 ## Dev commands
 
@@ -15,12 +15,12 @@ uv run mypy src/                 # type check (strict-ish; config in .mypy.ini, 
 uv run pre-commit install        # one-time; hooks run ruff + mypy on commit
 ```
 
-Run the CLI locally with `uv run meta-mcp <command> ...` (see `uv run meta-mcp --help`).
+Run the CLI locally with `uv run mcpdeck <command> ...` (see `uv run mcpdeck --help`).
 
 ## Architecture map
 
 ```
-src/meta_mcp/
+src/mcpdeck/
   main.py                    # typer CLI: serve, start, run, health, validate-config,
                               # list-strategies, debug-vector, regenerate-embeddings, init-config
   server/
@@ -40,7 +40,7 @@ src/meta_mcp/
   vector_store/qdrant_client.py # Qdrant collections for tool/doc embeddings
   llm/lm_studio_client.py       # LM Studio OpenAI-compatible client
   health/
-    checker.py                  # `meta-mcp health`
+    checker.py                  # `mcpdeck health`
     setup_manager.py             # container runtime detection + Qdrant auto-setup (used by `start --setup`)
     dependency_checker.py, docker_manager.py
   web_ui/gradio_app.py          # Gradio dashboard, used by `start`/`run` only, never by `serve`
@@ -52,7 +52,7 @@ src/meta_mcp/
 
 ## `serve` vs `start` (the distinction that matters)
 
-- **`meta-mcp serve`** — MCP server over **stdio** for Claude Desktop/Code or
+- **`mcpdeck serve`** — MCP server over **stdio** for Claude Desktop/Code or
   any MCP client. `stdout` carries only JSON-RPC — **never print or log to
   stdout on this path**. All human output goes to stderr
   (`rich.console.Console(stderr=True)`; `setup_logging(..., console_stderr=True)`
@@ -60,13 +60,13 @@ src/meta_mcp/
   Defaults to `--no-setup` (assumes Qdrant is already up, or runs fine without
   it via resilient init). The web UI is force-disabled on this path
   (`_serve_stdio` sets `web_ui.enabled = False` regardless of config, since
-  Gradio's `launch()` prints to stdout) — use `meta-mcp start` for the
+  Gradio's `launch()` prints to stdout) — use `mcpdeck start` for the
   dashboard.
-- **`meta-mcp start`** — dashboard/full-stack mode: auto-detects config,
+- **`mcpdeck start`** — dashboard/full-stack mode: auto-detects config,
   defaults to `--setup` (Docker/Apple Container + Qdrant), web UI on by
-  default. This is what bare `meta-mcp` / `meta-mcp --config x.yaml` runs
+  default. This is what bare `mcpdeck` / `mcpdeck --config x.yaml` runs
   (`main_uvx` inserts the implicit `start` subcommand for top-level flags).
-- **`meta-mcp run`** — like `start` but no auto-setup and no config
+- **`mcpdeck run`** — like `start` but no auto-setup and no config
   auto-detection; the plain "just run it against this exact config" command.
 
 Resilient init (`MetaMCPServer.initialize`): embedding service, vector store,
@@ -90,7 +90,7 @@ not a crash. Only the child manager and tool discovery are load-bearing for
 
 ## Conventions
 
-- Logging via `meta_mcp.utils.logging.get_logger`, not stdlib `logging`
+- Logging via `mcpdeck.utils.logging.get_logger`, not stdlib `logging`
   directly, in new code under `server/`, `routing/`, `embeddings/`,
   `vector_store/`, `child_servers/`.
 - Double-quoted strings, line length 88 (ruff-enforced).

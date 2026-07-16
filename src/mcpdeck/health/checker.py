@@ -1,4 +1,4 @@
-"""Main health checker for Meta MCP Server system."""
+"""Main health checker for the MCP Deck system."""
 
 from dataclasses import dataclass
 from enum import Enum
@@ -41,7 +41,7 @@ class HealthResult:
 
 
 class HealthChecker:
-    """Main health checker for the Meta MCP Server system."""
+    """Main health checker for the MCP Deck system."""
 
     def __init__(self, console: Console | None = None):
         self.console = console or Console()
@@ -120,7 +120,7 @@ class HealthChecker:
                     name="Configuration",
                     status=HealthStatus.FAIL,
                     message=f"Configuration error: {e}",
-                    fix_suggestion="Run 'meta-mcp init-config' to create a valid configuration",
+                    fix_suggestion="Run 'mcpdeck init-config' to create a valid configuration",
                 )
             )
             return None
@@ -438,7 +438,7 @@ class HealthChecker:
 
     def _display_text_output(self):
         """Display formatted text output."""
-        self.console.print("\n[bold blue]Meta MCP Server Health Check[/bold blue]")
+        self.console.print("\n[bold blue]MCP Deck Health Check[/bold blue]")
         self.console.print("═" * 30)
 
         # Create results table

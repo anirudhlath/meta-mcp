@@ -5,13 +5,13 @@
 **Type:** functional, regression
 
 ## Prerequisites
-- A writable `meta-server.yaml` you can edit between runs
+- A writable `mcpdeck.yaml` you can edit between runs
 - A browser (including a private/incognito window, to get a clean auth
   prompt each time) and `curl`
 
 ## Test Steps
 1. **Auth disabled (default):** set `web_ui.auth_enabled: false`, run
-   `uv run meta-mcp start --config meta-server.yaml`, load
+   `uv run mcpdeck start --config mcpdeck.yaml`, load
    `http://localhost:8080` — confirm it loads with no credential prompt.
 2. **Auth enabled with credentials:** set
    ```yaml

@@ -5,8 +5,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from meta_mcp.config.models import EmbeddingConfig, MetaMCPConfig
-from meta_mcp.embeddings.service import CACHE_KEY_VERSION, EmbeddingService
+from mcpdeck.config.models import EmbeddingConfig, MetaMCPConfig
+from mcpdeck.embeddings.service import CACHE_KEY_VERSION, EmbeddingService
 
 
 @pytest.fixture

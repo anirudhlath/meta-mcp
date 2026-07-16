@@ -17,11 +17,11 @@ services:
       retries: 3
       start_period: 40s
 
-  # Meta MCP Server dashboard + router.
+  # MCP Deck dashboard + router.
   # Uses config/docker.yaml (vector_store.host: qdrant, web_ui bound to 0.0.0.0).
-  meta-mcp:
+  mcpdeck:
     build: .
-    command: ["meta-mcp", "start", "--no-setup", "--config", "/app/config/docker.yaml"]
+    command: ["mcpdeck", "start", "--no-setup", "--config", "/app/config/docker.yaml"]
     ports:
       - "8080:8080"  # Web UI / dashboard
     volumes:

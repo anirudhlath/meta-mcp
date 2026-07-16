@@ -5,7 +5,7 @@
 **Type:** functional, regression
 
 ## Prerequisites
-- A machine (or clean VM/container) without a prior meta-mcp checkout state
+- A machine (or clean VM/container) without a prior mcpdeck checkout state
   — at minimum, no existing `claude_desktop_config.json` you'd mind being
   double-checked, and ideally test both with and without Docker/Apple
   Container pre-installed
@@ -21,7 +21,7 @@
    running. Confirm it: runs `uv sync --extra dev` successfully, detects
    Docker, runs `docker-compose pull qdrant` + `docker-compose up -d
    qdrant`, and reports "Installation test passed" (or the "inconclusive"
-   fallback message if `meta-mcp health` doesn't fully pass within the
+   fallback message if `mcpdeck health` doesn't fully pass within the
    10s timeout).
 3. Confirm the note about Apple Container only appearing on macOS is
    suppressed/shown correctly depending on platform (`uname -s`/`uname -m`
@@ -32,9 +32,9 @@
    before and after running the script.
 5. Confirm the printed JSON snippet at the end matches the real, current
    project directory (`$PROJECT_DIR` from `pwd`) and uses `uv run --project
-   $PROJECT_DIR meta-mcp serve --mcp-servers-json /absolute/path/to/your/
+   $PROJECT_DIR mcpdeck serve --mcp-servers-json /absolute/path/to/your/
    mcp-servers.json` — copy this snippet verbatim into a real
-   `claude_desktop_config.json` and confirm it actually launches meta-mcp
+   `claude_desktop_config.json` and confirm it actually launches mcpdeck
    correctly (ties into the Claude Desktop integration QA item).
 6. Re-run `./install.sh` a second time (idempotency check) and confirm it
    doesn't error out on "qdrant container already exists" or similar, and

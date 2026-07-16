@@ -5,7 +5,7 @@
 **Type:** functional
 
 ## Prerequisites
-- `uv run meta-mcp start --config /path/to/writable-meta-server.yaml
+- `uv run mcpdeck start --config /path/to/writable-mcpdeck.yaml
   --log-level DEBUG` — must be started with an explicit `--config` pointing
   at a file you can inspect/diff (the save path is a no-op without
   `config_path` set, see `set_config_path`)
@@ -34,7 +34,7 @@
    explicitly Save again).
 9. Click "Reset to Defaults" and confirm it shows the default `MetaMCPConfig`
    YAML without saving it anywhere.
-10. Restart `meta-mcp start` with the saved config file from step 6 and
+10. Restart `mcpdeck start` with the saved config file from step 6 and
     confirm the edited value (e.g. `max_tools: 7`) actually takes effect at
     startup.
 

@@ -3,7 +3,7 @@
 ## Summary
 Audit every subprocess spawned by `health/setup_manager.py` (and anything it
 calls) to guarantee none of them inherit our process stdout (fd 1). On the
-`meta-mcp serve --setup` path, leaked child stdout would corrupt the JSON-RPC
+`mcpdeck serve --setup` path, leaked child stdout would corrupt the JSON-RPC
 channel.
 
 ## Context / motivation

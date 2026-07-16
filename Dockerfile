@@ -1,4 +1,4 @@
-# Multi-stage build for Meta MCP Server
+# Multi-stage build for MCP Deck
 FROM python:3.11-slim as builder
 
 # Install UV package manager
@@ -56,4 +56,4 @@ EXPOSE 8080
 # Default command: start the dashboard + router. Qdrant is provided by
 # docker-compose, so skip auto-setup; docker.yaml binds the UI to 0.0.0.0
 # and points the vector store at the `qdrant` service.
-CMD ["meta-mcp", "start", "--no-setup", "--config", "/app/config/docker.yaml"]
+CMD ["mcpdeck", "start", "--no-setup", "--config", "/app/config/docker.yaml"]

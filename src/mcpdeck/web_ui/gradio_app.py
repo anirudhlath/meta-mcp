@@ -1,4 +1,4 @@
-"""Gradio-based web interface for Meta MCP Server."""
+"""Gradio-based web interface for MCP Deck."""
 
 import asyncio
 import io
@@ -18,7 +18,7 @@ from ..utils.logging import get_logger
 
 
 class GradioWebInterface:
-    """Gradio-based web interface for Meta MCP Server."""
+    """Gradio-based web interface for MCP Deck."""
 
     def __init__(self, config: MetaMCPConfig, server_instance: Any) -> None:
         self.config = config
@@ -74,7 +74,7 @@ class GradioWebInterface:
         )
 
         with gr.Blocks(
-            title="Meta MCP Server Dashboard",
+            title="MCP Deck Dashboard",
             theme=theme,
             css="""
             /* Modern styling for Gradio 5.x */
@@ -135,7 +135,7 @@ class GradioWebInterface:
             # Add a modern header with status indicator
             with gr.Row():
                 with gr.Column(scale=3):
-                    gr.Markdown("# 🚀 Meta MCP Server Dashboard")
+                    gr.Markdown("# 🚀 MCP Deck Dashboard")
                     gr.Markdown(
                         "*Interactive interface for testing tool retrieval and managing configuration*"
                     )
@@ -1343,7 +1343,7 @@ class GradioWebInterface:
     def _get_recent_logs(self, log_level: str = "INFO") -> str:
         """Get recent log entries."""
         try:
-            log_file = Path(self.server_config.logging.file or "./logs/meta-server.log")
+            log_file = Path(self.server_config.logging.file or "./logs/mcpdeck.log")
 
             if not log_file.exists():
                 return "Log file not found"

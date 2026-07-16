@@ -1,8 +1,8 @@
-"""Tests for CLI correctness fixes in ``meta_mcp.main`` (Task 2).
+"""Tests for CLI correctness fixes in ``mcpdeck.main`` (Task 2).
 
 Covers:
   * the ``main_uvx()`` top-level-option shim that lets bare flags
-    (``meta-mcp --config x.yaml --web-ui``) route to the ``start`` command,
+    (``mcpdeck --config x.yaml --web-ui``) route to the ``start`` command,
   * the ``regenerate-embeddings`` command's attribute fixes
     (``child_manager``/``available_tools``, the vector router lookup, and
     ``shutdown()`` instead of the nonexistent ``cleanup()``),
@@ -19,10 +19,10 @@ from unittest.mock import Mock
 import pytest
 from typer.testing import CliRunner
 
-import meta_mcp.config.loader as loader_module
-import meta_mcp.server.meta_server as meta_server_module
-from meta_mcp import main as main_module
-from meta_mcp.config.models import Tool
+import mcpdeck.config.loader as loader_module
+import mcpdeck.server.meta_server as meta_server_module
+from mcpdeck import main as main_module
+from mcpdeck.config.models import Tool
 
 runner = CliRunner()
 
@@ -35,8 +35,8 @@ runner = CliRunner()
 def test_main_uvx_top_level_option_routes_to_start(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`meta-mcp --config x.yaml --web-ui` must route to the `start` command."""
-    monkeypatch.setattr(sys, "argv", ["meta-mcp", "--config", "x.yaml", "--web-ui"])
+    """`mcpdeck --config x.yaml --web-ui` must route to the `start` command."""
+    monkeypatch.setattr(sys, "argv", ["mcpdeck", "--config", "x.yaml", "--web-ui"])
     mock_start = Mock()
     monkeypatch.setattr(main_module, "_start_server", mock_start)
 
@@ -56,8 +56,8 @@ def test_main_uvx_top_level_option_routes_to_start(
 def test_main_uvx_bare_no_args_behavior_unchanged(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Bare `meta-mcp` (no args) must still call `_start_server` directly."""
-    monkeypatch.setattr(sys, "argv", ["meta-mcp"])
+    """Bare `mcpdeck` (no args) must still call `_start_server` directly."""
+    monkeypatch.setattr(sys, "argv", ["mcpdeck"])
     mock_start = Mock()
     monkeypatch.setattr(main_module, "_start_server", mock_start)
 
@@ -81,21 +81,21 @@ def test_main_uvx_does_not_rewrite_recognized_top_level_flags(
     monkeypatch: pytest.MonkeyPatch, flag: str
 ) -> None:
     """Recognized top-level flags must reach `app()` unmodified (no `start` insert)."""
-    monkeypatch.setattr(sys, "argv", ["meta-mcp", flag])
+    monkeypatch.setattr(sys, "argv", ["mcpdeck", flag])
     mock_app = Mock()
     monkeypatch.setattr(main_module, "app", mock_app)
 
     main_module.main_uvx()
 
-    assert sys.argv == ["meta-mcp", flag]
+    assert sys.argv == ["mcpdeck", flag]
     mock_app.assert_called_once()
 
 
 def test_main_uvx_help_still_shows_help(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`meta-mcp --help` must still show the top-level help, not `start --help`."""
-    monkeypatch.setattr(sys, "argv", ["meta-mcp", "--help"])
+    """`mcpdeck --help` must still show the top-level help, not `start --help`."""
+    monkeypatch.setattr(sys, "argv", ["mcpdeck", "--help"])
 
     with pytest.raises(SystemExit) as exc_info:
         main_module.main_uvx()

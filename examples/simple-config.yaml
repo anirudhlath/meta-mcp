@@ -1,11 +1,11 @@
-# Simple Meta MCP Server Configuration Example
+# Simple MCP Deck Configuration Example
 # Minimal setup demonstrating only real, validated configuration fields.
 # Child MCP servers are usually supplied separately via --mcp-servers-json
 # (Claude Desktop format); the inline `child_servers` list below is optional
 # and shown here for completeness.
 
 server:
-  name: "my-meta-mcp-server"
+  name: "my-mcpdeck"
   host: "localhost"
   port: 3456
 
