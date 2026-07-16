@@ -1,8 +1,10 @@
 """Gradio-based web interface for Meta MCP Server."""
 
 import asyncio
+import io
 import json
 import time
+from collections.abc import Coroutine
 from pathlib import Path
 from typing import Any
 
@@ -28,8 +30,31 @@ class GradioWebInterface:
         self.config_backup: dict[str, Any] | None = None
         self.config_path: str | None = None
 
+        # The asyncio loop that owns the server's async resources (child
+        # process pipes, httpx clients). Captured in ``start()`` so that
+        # Gradio handlers -- which execute on worker threads -- can dispatch
+        # their coroutines back onto it instead of a fresh, incompatible loop.
+        self._main_loop: asyncio.AbstractEventLoop | None = None
+
         # Create the Gradio interface
         self.app = self._create_interface()
+
+    def _run_on_main_loop(self, coro: Coroutine[Any, Any, Any]) -> Any:
+        """Execute a coroutine bound to the server's main event loop.
+
+        Gradio event handlers run on worker threads, but the server's async
+        resources are bound to the loop that started the UI. Calling
+        ``asyncio.run`` on those coroutines from a worker thread spins up a new
+        loop and raises ``RuntimeError: ... attached to a different loop``.
+        Submitting the coroutine to the captured main loop avoids this.
+
+        When no main loop was captured (e.g. the UI was never started, as in
+        unit tests), fall back to running the coroutine on a private loop.
+        """
+        loop = self._main_loop
+        if loop is not None and loop.is_running():
+            return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=60)
+        return asyncio.run(coro)
 
     def _create_interface(self) -> gr.Blocks:
         """Create the main Gradio interface."""
@@ -735,7 +760,7 @@ class GradioWebInterface:
         max_tools: int,
         threshold: float,
         server_filter: str,
-    ) -> tuple[dict, str, list, list, float, float, int]:
+    ) -> tuple[dict, str, Any, list, float, float, int]:
         """Enhanced tool selection with progress indicator."""
 
         async def _async_test_with_progress():
@@ -743,7 +768,7 @@ class GradioWebInterface:
                 return (
                     {},
                     '<div class="metric-card error-text">❌ Please enter a query to test</div>',
-                    [],
+                    gr.update(choices=[]),
                     [],
                     0.0,
                     0.0,
@@ -826,7 +851,7 @@ class GradioWebInterface:
             return (
                 results_dict,
                 status_html,
-                tool_choices,
+                gr.update(choices=tool_choices),
                 tools_data,
                 result.confidence_score,
                 execution_time,
@@ -834,13 +859,13 @@ class GradioWebInterface:
             )
 
         try:
-            return asyncio.run(_async_test_with_progress())
+            return self._run_on_main_loop(_async_test_with_progress())
         except Exception as e:
             self.logger.error(f"Tool selection test failed: {e}")
             error_status = (
                 f'<div class="metric-card error-text">❌ Error: {str(e)}</div>'
             )
-            return {}, error_status, [], [], 0.0, 0.0, 0
+            return {}, error_status, gr.update(choices=[]), [], 0.0, 0.0, 0
 
     def _test_tool_selection(
         self,
@@ -927,8 +952,8 @@ class GradioWebInterface:
             return results_dict, execution_info, tool_choices, tools_data
 
         try:
-            results_dict, execution_info, tool_choices, tools_data = asyncio.run(
-                _async_test()
+            results_dict, execution_info, tool_choices, tools_data = (
+                self._run_on_main_loop(_async_test())
             )
             return (
                 results_dict,
@@ -967,7 +992,7 @@ class GradioWebInterface:
             }
 
         try:
-            return asyncio.run(_async_execute())
+            return self._run_on_main_loop(_async_execute())
         except Exception as e:
             return {"error": str(e), "status": "failed"}
 
@@ -1042,7 +1067,7 @@ class GradioWebInterface:
             )
 
         try:
-            return asyncio.run(_async_execute_with_history())
+            return self._run_on_main_loop(_async_execute_with_history())
         except Exception as e:
             error_status = f'<div class="metric-card error-text">❌ Execution failed: {str(e)}</div>'
             return (
@@ -1078,7 +1103,7 @@ class GradioWebInterface:
             ]
 
         try:
-            return asyncio.run(_async_load())
+            return self._run_on_main_loop(_async_load())
         except Exception as e:
             self.logger.error(f"Failed to load tools: {e}")
             return []
@@ -1256,7 +1281,7 @@ class GradioWebInterface:
             return status_html, metrics, child_data, health
 
         try:
-            return asyncio.run(_async_refresh())
+            return self._run_on_main_loop(_async_refresh())
         except Exception as e:
             return f"Error: {str(e)}", {}, [], {"error": str(e)}
 
@@ -1287,7 +1312,7 @@ class GradioWebInterface:
             return child_data
 
         try:
-            return asyncio.run(_async_restart())
+            return self._run_on_main_loop(_async_restart())
         except Exception as e:
             self.logger.error(f"Failed to restart server {server_name}: {e}")
             return []
@@ -1301,8 +1326,9 @@ class GradioWebInterface:
 
             from ..health.checker import HealthChecker
 
-            # Run health check
-            console = Console(file=open("/dev/null", "w"))  # Suppress output
+            # Run health check (discard rich output into an in-memory buffer
+            # so we don't leak a /dev/null file descriptor on every click).
+            console = Console(file=io.StringIO())
             checker = HealthChecker(console)
 
             result = await checker.run_health_check(output_format="json", verbose=False)
@@ -1310,7 +1336,7 @@ class GradioWebInterface:
             return result
 
         try:
-            return asyncio.run(_async_health_check())
+            return self._run_on_main_loop(_async_health_check())
         except Exception as e:
             return {"error": str(e), "status": "failed"}
 
@@ -1628,14 +1654,39 @@ class GradioWebInterface:
             self.logger.warning(f"Failed to merge imported tools: {e}")
 
     async def start(self) -> None:
-        """Start the Gradio interface."""
+        """Start the Gradio interface.
+
+        Captures the running event loop so worker-thread handlers can dispatch
+        coroutines back onto it, and wires authentication. If authentication is
+        enabled without credentials the UI refuses to start (fail closed)
+        rather than expose an unauthenticated dashboard.
+        """
         if not self.config.web_ui.enabled:
             return
+
+        # Capture the loop that owns the server's async resources.
+        self._main_loop = asyncio.get_running_loop()
+
+        # Resolve authentication, failing closed on misconfiguration.
+        auth: tuple[str, str] | None = None
+        if self.config.web_ui.auth_enabled:
+            username = self.config.web_ui.username
+            password = self.config.web_ui.password
+            if not username or not password:
+                self.logger.error(
+                    "Web UI authentication is enabled but username/password are "
+                    "not configured; refusing to start the dashboard"
+                )
+                raise RuntimeError(
+                    "Web UI auth enabled but credentials missing (fail closed)"
+                )
+            auth = (username, password)
 
         self.logger.info(
             "Starting Gradio web interface",
             host=self.config.web_ui.host,
             port=self.config.web_ui.port,
+            auth_enabled=self.config.web_ui.auth_enabled,
         )
 
         # Launch Gradio app
@@ -1645,6 +1696,7 @@ class GradioWebInterface:
             share=False,
             debug=False,
             prevent_thread_lock=True,
+            auth=auth,
         )
 
     async def shutdown(self) -> None:
