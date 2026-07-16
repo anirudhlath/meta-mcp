@@ -1,6 +1,8 @@
 #!/bin/bash
 # Meta MCP Server Installation Script
-# Automatically sets up Meta MCP with the best available container runtime
+# Installs dependencies and sets up a container runtime + Qdrant for local
+# development. Does NOT touch your Claude Desktop / Claude Code config --
+# it prints the JSON snippet to add yourself (see the end of this script).
 
 set -e
 
@@ -12,7 +14,7 @@ BLUE='\033[0;34m'
 NC='\033[0m'
 
 echo -e "${BLUE}Meta MCP Server Installation${NC}"
-echo "This script will install Meta MCP with automatic container runtime detection"
+echo "This script installs dependencies and sets up a container runtime for Qdrant."
 echo ""
 
 # Check platform
@@ -29,16 +31,17 @@ fi
 
 # Check Python/UV
 if ! command -v uv &> /dev/null; then
-    echo -e "${RED}Error: UV package manager not found${NC}"
-    echo "Please install UV from: https://docs.astral.sh/uv/getting-started/installation/"
+    echo -e "${RED}Error: uv package manager not found${NC}"
+    echo "Please install uv from: https://docs.astral.sh/uv/getting-started/installation/"
+    echo "(via pipx: pipx install uv)"
     exit 1
 fi
 
-echo -e "${GREEN}✓ UV found${NC}"
+echo -e "${GREEN}✓ uv found${NC}"
 
 # Install Python dependencies
 echo -e "${YELLOW}Installing Python dependencies...${NC}"
-uv sync --extra web --extra dev
+uv sync --extra dev
 
 # Detect and setup container runtime
 echo -e "${YELLOW}Detecting container runtime...${NC}"
@@ -69,96 +72,83 @@ elif [[ "$DOCKER_AVAILABLE" == true ]]; then
     RUNTIME="docker"
     echo -e "${BLUE}Selected runtime: Docker${NC}"
 else
-    echo -e "${RED}No suitable container runtime found!${NC}"
+    echo -e "${YELLOW}No container runtime found.${NC}"
+    echo "Meta MCP still works without one -- resilient init means tool selection"
+    echo "(vector/LLM/RAG routing) is simply unavailable until Qdrant is reachable."
     echo ""
-    echo "Please install one of the following:"
+    echo "To enable it, install one of the following:"
     echo "  - Docker: https://docs.docker.com/get-docker/"
     if [[ "$PLATFORM" == "Darwin" && "$ARCH" == "arm64" ]]; then
         echo "  - Apple Container Framework: https://github.com/apple/container"
     fi
-    exit 1
+    RUNTIME="none"
 fi
 
-# Setup container runtime
+# Setup container runtime + start Qdrant
 if [[ "$RUNTIME" == "apple" ]]; then
     echo -e "${YELLOW}Setting up Apple Container Framework...${NC}"
     ./scripts/setup-apple-container.sh
+    ./scripts/qdrant-apple-container.sh start
 elif [[ "$RUNTIME" == "docker" ]]; then
     echo -e "${YELLOW}Setting up Docker containers...${NC}"
     docker-compose pull qdrant
+    docker-compose up -d qdrant
 fi
-
-# Create MCP configuration directory if it doesn't exist
-MCP_CONFIG_DIR="$HOME/.config/claude-desktop"
-if [[ "$PLATFORM" == "Darwin" ]]; then
-    MCP_CONFIG_DIR="$HOME/Library/Application Support/Claude"
-fi
-
-mkdir -p "$MCP_CONFIG_DIR"
-
-# Generate MCP configuration
-CONFIG_FILE="$MCP_CONFIG_DIR/claude_desktop_config.json"
-PROJECT_DIR="$(pwd)"
-
-echo -e "${YELLOW}Generating MCP configuration...${NC}"
-
-# Check if config file exists
-if [[ -f "$CONFIG_FILE" ]]; then
-    echo -e "${YELLOW}Existing MCP configuration found${NC}"
-    echo "Creating backup: ${CONFIG_FILE}.backup"
-    cp "$CONFIG_FILE" "${CONFIG_FILE}.backup"
-fi
-
-# Create or update config
-cat > "$CONFIG_FILE" << EOF
-{
-  "mcpServers": {
-    "meta-mcp": {
-      "command": "uv",
-      "args": ["run", "python", "-m", "meta_mcp.server_wrapper"],
-      "cwd": "$PROJECT_DIR",
-      "env": {
-        "UV_PROJECT_ROOT": "$PROJECT_DIR"
-      }
-    }
-  }
-}
-EOF
-
-echo -e "${GREEN}✓ MCP configuration created at: $CONFIG_FILE${NC}"
 
 # Test installation
 echo -e "${YELLOW}Testing installation...${NC}"
-
-# Start Qdrant
-if [[ "$RUNTIME" == "apple" ]]; then
-    ./scripts/qdrant-apple-container.sh start > /dev/null 2>&1
-else
-    docker-compose up -d qdrant > /dev/null 2>&1
-fi
-
-# Test server
 if timeout 10 uv run meta-mcp health &> /dev/null; then
     echo -e "${GREEN}✓ Installation test passed${NC}"
 else
-    echo -e "${YELLOW}⚠ Installation test inconclusive (this is often normal)${NC}"
+    echo -e "${YELLOW}⚠ Installation test inconclusive (this is often normal without Qdrant/LM Studio running)${NC}"
+fi
+
+PROJECT_DIR="$(pwd)"
+
+# Determine where Claude Desktop's config lives, for reference only -- this
+# script never writes to it.
+CONFIG_FILE="$HOME/.config/claude-desktop/claude_desktop_config.json"
+if [[ "$PLATFORM" == "Darwin" ]]; then
+    CONFIG_FILE="$HOME/Library/Application Support/Claude/claude_desktop_config.json"
 fi
 
 echo ""
 echo -e "${GREEN}Installation Complete!${NC}"
 echo ""
-echo "Next steps:"
-echo "1. Restart Claude Desktop application"
-echo "2. Meta MCP will automatically start when Claude needs it"
+echo "Next step: add Meta MCP to your MCP client yourself. This script does not"
+echo "modify your Claude Desktop / Claude Code config -- merge this snippet into:"
+echo -e "${BLUE}  $CONFIG_FILE${NC}"
+echo "(Claude Code: add an equivalent entry to .mcp.json in your project, or"
+echo "run 'claude mcp add' -- see the Claude Code docs.)"
+echo ""
+cat <<EOF
+{
+  "mcpServers": {
+    "meta-mcp": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--project",
+        "$PROJECT_DIR",
+        "meta-mcp",
+        "serve",
+        "--mcp-servers-json",
+        "/absolute/path/to/your/mcp-servers.json"
+      ]
+    }
+  }
+}
+EOF
+echo ""
+echo "Replace the --mcp-servers-json path with your child-server config (Claude"
+echo "Desktop format), then restart your MCP client."
 echo ""
 echo "Useful commands:"
-echo "  - Check status: ./scripts/start-meta-mcp.sh --web-ui"
-echo "  - View logs: tail -f logs/meta-server.log"
+echo "  - Dashboard mode:     ./scripts/start-meta-mcp.sh --web-ui"
+echo "  - Health check:       uv run meta-mcp health"
+echo "  - View logs:          tail -f logs/meta-server.log"
 if [[ "$RUNTIME" == "apple" ]]; then
-    echo "  - Manage Qdrant: ./scripts/qdrant-apple-container.sh status"
-else
-    echo "  - Manage Qdrant: docker-compose ps"
+    echo "  - Manage Qdrant:      ./scripts/qdrant-apple-container.sh status"
+elif [[ "$RUNTIME" == "docker" ]]; then
+    echo "  - Manage Qdrant:      docker-compose ps"
 fi
-echo ""
-echo -e "${BLUE}Configuration file: $CONFIG_FILE${NC}"
-echo -e "${BLUE}Project directory: $PROJECT_DIR${NC}"
