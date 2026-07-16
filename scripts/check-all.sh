@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run all quality checks for meta-mcp
+# Run all quality checks for mcpdeck
 
 set -e
 

@@ -47,6 +47,9 @@ class VectorStoreConfig(BaseModel):
     type: str = Field("qdrant", description="Vector store type")
     host: str = Field("localhost", description="Vector store host")
     port: int = Field(6333, description="Vector store port")
+    # Kept as "meta_mcp" (not renamed to "mcpdeck") for back-compat: changing
+    # it would orphan existing Qdrant collections from installs predating the
+    # meta-mcp -> mcpdeck rename.
     collection_prefix: str = Field("meta_mcp", description="Collection name prefix")
     url: str | None = Field(None, description="Full URL (overrides host:port)")
 
@@ -107,7 +110,7 @@ class LoggingConfig(BaseModel):
     """Configuration for logging."""
 
     level: str = Field("INFO", description="Log level")
-    file: str | None = Field("./logs/meta-server.log", description="Log file path")
+    file: str | None = Field("./logs/mcpdeck.log", description="Log file path")
     max_files: int = Field(5, description="Maximum log files to keep")
     max_size_mb: int = Field(10, description="Maximum log file size in MB")
     console: bool = Field(True, description="Enable console logging")
@@ -118,7 +121,7 @@ class LoggingConfig(BaseModel):
 class ServerConfig(BaseModel):
     """Main server configuration."""
 
-    name: str = Field("meta-mcp-server", description="Server name")
+    name: str = Field("mcpdeck", description="Server name")
     port: int = Field(3456, description="Server port")
     host: str = Field("localhost", description="Server host")
 

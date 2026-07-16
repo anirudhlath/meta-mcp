@@ -5,7 +5,7 @@
 **Type:** functional
 
 ## Prerequisites
-- `uv run meta-mcp start --log-level DEBUG` running with at least one real
+- `uv run mcpdeck start --log-level DEBUG` running with at least one real
   child server configured
 - Browser at `http://localhost:8080`
 - Ability to observe the child server's OS process (e.g. `ps aux | grep

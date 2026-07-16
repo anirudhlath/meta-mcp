@@ -44,4 +44,4 @@ jobs:
       run: uv build
 
     - name: Test CLI entry point
-      run: uv run meta-mcp --help
+      run: uv run mcpdeck --help

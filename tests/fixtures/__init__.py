@@ -1,1 +1,1 @@
-"""Test fixtures for meta-mcp."""
+"""Test fixtures for mcpdeck."""

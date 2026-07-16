@@ -1,4 +1,4 @@
-"""Docker service management for Meta MCP Server."""
+"""Docker service management for MCP Deck."""
 
 import asyncio
 import shutil
@@ -9,7 +9,7 @@ from ..utils.logging import get_logger
 
 
 class DockerManager:
-    """Manages Docker services for the Meta MCP Server."""
+    """Manages Docker services for MCP Deck."""
 
     def __init__(self):
         self.logger = get_logger(__name__)

@@ -1,7 +1,7 @@
 """Minimal MCP child-server stub for tests.
 
 Speaks the line-framed JSON-RPC-over-stdio protocol that
-``meta_mcp.child_servers.client.ChildServerClient`` drives:
+``mcpdeck.child_servers.client.ChildServerClient`` drives:
 
 - ``initialize``                -> reply with protocolVersion "2024-11-05"
 - ``notifications/initialized`` -> notification, no reply

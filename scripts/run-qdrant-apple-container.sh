@@ -32,7 +32,7 @@ container pull qdrant/qdrant:latest
 # Run Qdrant container
 echo -e "${GREEN}Starting Qdrant container...${NC}"
 container run \
-    --name qdrant-meta-mcp \
+    --name qdrant-mcpdeck \
     --detach \
     --publish 6333:6333 \
     --publish 6334:6334 \

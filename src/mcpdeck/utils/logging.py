@@ -70,7 +70,7 @@ def setup_logging(config: LoggingConfig, console_stderr: bool = True) -> None:
 
 
 class StructuredLogger:
-    """Structured logger for the Meta MCP Server."""
+    """Structured logger for MCP Deck."""
 
     def __init__(self, name: str):
         self.logger = logging.getLogger(name)

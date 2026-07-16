@@ -397,7 +397,7 @@ class EmbeddingService:
     async def clear_cache(self) -> None:
         """Clear the in-memory embedding cache and the on-disk pickle.
 
-        Used by ``meta-mcp regenerate-embeddings --force`` so stale or
+        Used by ``mcpdeck regenerate-embeddings --force`` so stale or
         poisoned entries can't resurface. The on-disk file is rewritten to
         an empty cache rather than left in a half-deleted state; any I/O
         failure is logged and swallowed, matching ``save_cache``.

@@ -13,8 +13,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from qdrant_client.http.exceptions import UnexpectedResponse
 
-from meta_mcp.config.models import MetaMCPConfig
-from meta_mcp.vector_store.qdrant_client import QdrantVectorStore
+from mcpdeck.config.models import MetaMCPConfig
+from mcpdeck.vector_store.qdrant_client import QdrantVectorStore
 
 
 def _not_found_error() -> UnexpectedResponse:
@@ -81,7 +81,7 @@ class TestVectorSizeWiring:
         mock_client.get_collection.side_effect = _not_found_error()
 
         with patch(
-            "meta_mcp.vector_store.qdrant_client.QdrantClient",
+            "mcpdeck.vector_store.qdrant_client.QdrantClient",
             return_value=mock_client,
         ):
             await store.initialize(dimension=768)
@@ -103,7 +103,7 @@ class TestVectorSizeWiring:
         mock_client.get_collection.side_effect = _not_found_error()
 
         with patch(
-            "meta_mcp.vector_store.qdrant_client.QdrantClient",
+            "mcpdeck.vector_store.qdrant_client.QdrantClient",
             return_value=mock_client,
         ):
             await store.initialize()
@@ -131,7 +131,7 @@ class TestVectorSizeWiring:
         mock_client.get_collection.return_value = existing_info
 
         with patch(
-            "meta_mcp.vector_store.qdrant_client.QdrantClient",
+            "mcpdeck.vector_store.qdrant_client.QdrantClient",
             return_value=mock_client,
         ):
             await store.initialize(dimension=768)
@@ -165,7 +165,7 @@ class TestInitializeIdempotency:
         mock_client.get_collection.side_effect = _not_found_error()
 
         with patch(
-            "meta_mcp.vector_store.qdrant_client.QdrantClient",
+            "mcpdeck.vector_store.qdrant_client.QdrantClient",
             return_value=mock_client,
         ) as mock_qdrant_client_cls:
             await store.initialize(dimension=768)
@@ -194,7 +194,7 @@ class TestInitializeIdempotency:
         store.client = preset_client
 
         with patch(
-            "meta_mcp.vector_store.qdrant_client.QdrantClient"
+            "mcpdeck.vector_store.qdrant_client.QdrantClient"
         ) as mock_qdrant_client_cls:
             await store.initialize(dimension=768)
 
@@ -222,7 +222,7 @@ class TestReadOnlyInitialize:
         mock_client.get_collections.return_value = MagicMock(collections=[])
 
         with patch(
-            "meta_mcp.vector_store.qdrant_client.QdrantClient",
+            "mcpdeck.vector_store.qdrant_client.QdrantClient",
             return_value=mock_client,
         ):
             await store.initialize(dimension=768, create_if_missing=False)

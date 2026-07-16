@@ -1,4 +1,4 @@
-"""Health check and system setup utilities for Meta MCP Server."""
+"""Health check and system setup utilities for MCP Deck."""
 
 from .checker import HealthChecker
 from .dependency_checker import DependencyChecker

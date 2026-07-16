@@ -10,8 +10,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from meta_mcp.config.models import MetaMCPConfig, Tool
-from meta_mcp.web_ui.gradio_app import GradioWebInterface
+from mcpdeck.config.models import MetaMCPConfig, Tool
+from mcpdeck.web_ui.gradio_app import GradioWebInterface
 
 
 @pytest.fixture
@@ -298,7 +298,7 @@ class TestSyncHandlers:
         """Health check must not open /dev/null (fd leak) per click."""
         checker = MagicMock()
         checker.return_value.run_health_check = AsyncMock(return_value={"status": "ok"})
-        monkeypatch.setattr("meta_mcp.health.checker.HealthChecker", checker)
+        monkeypatch.setattr("mcpdeck.health.checker.HealthChecker", checker)
         result = web_interface._run_health_check()
         assert isinstance(result, dict)
 

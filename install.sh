@@ -1,5 +1,5 @@
 #!/bin/bash
-# Meta MCP Server Installation Script
+# MCP Deck Installation Script
 # Installs dependencies and sets up a container runtime + Qdrant for local
 # development. Does NOT touch your Claude Desktop / Claude Code config --
 # it prints the JSON snippet to add yourself (see the end of this script).
@@ -13,7 +13,7 @@ RED='\033[0;31m'
 BLUE='\033[0;34m'
 NC='\033[0m'
 
-echo -e "${BLUE}Meta MCP Server Installation${NC}"
+echo -e "${BLUE}MCP Deck Installation${NC}"
 echo "This script installs dependencies and sets up a container runtime for Qdrant."
 echo ""
 
@@ -73,7 +73,7 @@ elif [[ "$DOCKER_AVAILABLE" == true ]]; then
     echo -e "${BLUE}Selected runtime: Docker${NC}"
 else
     echo -e "${YELLOW}No container runtime found.${NC}"
-    echo "Meta MCP still works without one -- resilient init means tool selection"
+    echo "MCP Deck still works without one -- resilient init means tool selection"
     echo "(vector/LLM/RAG routing) is simply unavailable until Qdrant is reachable."
     echo ""
     echo "To enable it, install one of the following:"
@@ -97,7 +97,7 @@ fi
 
 # Test installation
 echo -e "${YELLOW}Testing installation...${NC}"
-if timeout 10 uv run meta-mcp health &> /dev/null; then
+if timeout 10 uv run mcpdeck health &> /dev/null; then
     echo -e "${GREEN}✓ Installation test passed${NC}"
 else
     echo -e "${YELLOW}⚠ Installation test inconclusive (this is often normal without Qdrant/LM Studio running)${NC}"
@@ -115,7 +115,7 @@ fi
 echo ""
 echo -e "${GREEN}Installation Complete!${NC}"
 echo ""
-echo "Next step: add Meta MCP to your MCP client yourself. This script does not"
+echo "Next step: add MCP Deck to your MCP client yourself. This script does not"
 echo "modify your Claude Desktop / Claude Code config -- merge this snippet into:"
 echo -e "${BLUE}  $CONFIG_FILE${NC}"
 echo "(Claude Code: add an equivalent entry to .mcp.json in your project, or"
@@ -124,13 +124,13 @@ echo ""
 cat <<EOF
 {
   "mcpServers": {
-    "meta-mcp": {
+    "mcpdeck": {
       "command": "uv",
       "args": [
         "run",
         "--project",
         "$PROJECT_DIR",
-        "meta-mcp",
+        "mcpdeck",
         "serve",
         "--mcp-servers-json",
         "/absolute/path/to/your/mcp-servers.json"
@@ -144,9 +144,9 @@ echo "Replace the --mcp-servers-json path with your child-server config (Claude"
 echo "Desktop format), then restart your MCP client."
 echo ""
 echo "Useful commands:"
-echo "  - Dashboard mode:     ./scripts/start-meta-mcp.sh --web-ui"
-echo "  - Health check:       uv run meta-mcp health"
-echo "  - View logs:          tail -f logs/meta-server.log"
+echo "  - Dashboard mode:     ./scripts/start-mcpdeck.sh --web-ui"
+echo "  - Health check:       uv run mcpdeck health"
+echo "  - View logs:          tail -f logs/mcpdeck.log"
 if [[ "$RUNTIME" == "apple" ]]; then
     echo "  - Manage Qdrant:      ./scripts/qdrant-apple-container.sh status"
 elif [[ "$RUNTIME" == "docker" ]]; then

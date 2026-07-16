@@ -78,7 +78,7 @@ class ChildServerClient:
                     "resources": {},
                 },
                 "clientInfo": {
-                    "name": "meta-mcp-client",
+                    "name": "mcpdeck-client",
                     "version": "0.1.0",
                 },
             },

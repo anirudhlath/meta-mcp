@@ -1,6 +1,6 @@
 # Docker Compose full-stack deployment
 
-**Feature:** `docker-compose.yml` + `Dockerfile` (meta-mcp service + qdrant)
+**Feature:** `docker-compose.yml` + `Dockerfile` (mcpdeck service + qdrant)
 **Priority:** critical
 **Type:** integration, regression
 
@@ -15,11 +15,11 @@
 2. Confirm the image builds successfully from the multi-stage `Dockerfile`
    (`uv sync --frozen --no-dev` in the builder stage completes without
    dependency resolution errors).
-3. Run `docker compose ps` and confirm both `qdrant` and `meta-mcp` services
-   reach `running`/`healthy` state — `meta-mcp` has `depends_on: qdrant:
+3. Run `docker compose ps` and confirm both `qdrant` and `mcpdeck` services
+   reach `running`/`healthy` state — `mcpdeck` has `depends_on: qdrant:
    condition: service_healthy`, so it should not start until Qdrant's own
    healthcheck (`curl -f http://localhost:6333/collections`) passes.
-4. Poll `docker inspect --format='{{.State.Health.Status}}' <meta-mcp
+4. Poll `docker inspect --format='{{.State.Health.Status}}' <mcpdeck
    container>` until it reports `healthy` (per the Dockerfile's
    `HEALTHCHECK ... CMD curl -f http://localhost:8080/`), and confirm it
    does so within the `start-period=60s` / `retries=3` window rather than
@@ -33,19 +33,19 @@
    container (check container logs for successful Qdrant initialization,
    not a "connection refused" warning).
 7. Check that `./config`, `./logs`, and `./docs` bind mounts on the host
-   reflect what the container writes (e.g. `./logs/meta-server.log` appears
+   reflect what the container writes (e.g. `./logs/mcpdeck.log` appears
    on the host after some activity).
 8. Run `docker compose down` and `docker compose up -d` again (no
    `--build`) to confirm the `qdrant_storage` named volume persists data
    across a stack restart.
-9. Run `docker compose logs meta-mcp` and confirm no stack traces or
+9. Run `docker compose logs mcpdeck` and confirm no stack traces or
    repeated crash-restart loops in steady state.
 
 ## Expected Result
 - Full stack comes up clean from a fresh `docker compose up`, both
   containers reach a healthy state, and the dashboard + Qdrant are both
   reachable from the host on the documented ports.
-- Container-to-container networking (`meta-mcp` → `qdrant` by service name)
+- Container-to-container networking (`mcpdeck` → `qdrant` by service name)
   works without needing `localhost` or manual IP configuration.
 
 ## Notes

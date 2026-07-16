@@ -1,4 +1,4 @@
-"""Configuration loader for Meta MCP Server."""
+"""Configuration loader for MCP Deck."""
 
 import json
 import logging
@@ -99,8 +99,14 @@ def load_config(
         ValueError: If config is invalid.
     """
     if config_path is None:
-        # Search for default config locations
+        # Search for default config locations. New mcpdeck-branded paths are
+        # searched first; the meta-mcp-era paths remain as a back-compat
+        # fallback for existing installs so they keep working unmodified
+        # after the rename.
         default_paths = [
+            "config/mcpdeck.yaml",
+            "mcpdeck.yaml",
+            os.path.expanduser("~/.mcpdeck/config.yaml"),
             "config/meta-server.yaml",
             "meta-server.yaml",
             os.path.expanduser("~/.meta-mcp/config.yaml"),

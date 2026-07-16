@@ -1,8 +1,8 @@
-# Meta MCP Server Configuration for Apple Container
+# MCP Deck Configuration for Apple Container
 # This configuration assumes Qdrant is running via Apple container framework
 
 server:
-  name: "meta-mcp-server"
+  name: "mcpdeck"
   host: "localhost"
   port: 3456
 
@@ -56,7 +56,7 @@ rag:
 
 logging:
   level: "INFO"
-  file: "./logs/meta-server.log"
+  file: "./logs/mcpdeck.log"
   max_files: 5
   max_size_mb: 10
   console: true

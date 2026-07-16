@@ -5,7 +5,7 @@
 **Type:** functional
 
 ## Prerequisites
-- `uv run meta-mcp start --log-level DEBUG` running against a config with at
+- `uv run mcpdeck start --log-level DEBUG` running against a config with at
   least one real child server configured (e.g. `mcp-server-fetch`) so
   `list_tools()`/`find_tools` return non-empty results
 - A browser pointed at `http://localhost:8080`

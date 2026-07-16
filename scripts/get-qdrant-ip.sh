@@ -1,7 +1,7 @@
 #!/bin/bash
 # Get the current IP address of the Qdrant container
 
-CONTAINER_NAME="qdrant-meta-mcp"
+CONTAINER_NAME="qdrant-mcpdeck"
 
 # Check if container exists and is running
 if container list | grep -q "$CONTAINER_NAME"; then

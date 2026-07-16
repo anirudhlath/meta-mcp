@@ -1,23 +1,25 @@
-# Meta MCP
+# MCP Deck
 
-[![CI](https://github.com/anirudhlath/meta-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/anirudhlath/meta-mcp/actions/workflows/ci.yml)
+[![CI](https://github.com/anirudhlath/mcpdeck/actions/workflows/ci.yml/badge.svg)](https://github.com/anirudhlath/mcpdeck/actions/workflows/ci.yml)
 
-An intelligent MCP (Model Context Protocol) router. Meta MCP spawns your child
-MCP servers, embeds their tools, and exposes them to an MCP client through a
-single connection — either proxying every tool directly (namespaced) or, via
-the `find_tools` meta-tool, letting the client ask "what tool should I use for
-X?" and get back the most relevant ones instead of the whole list.
+Your command deck for MCP servers. MCP Deck is an intelligent MCP (Model
+Context Protocol) router: it spawns your child MCP servers, embeds their
+tools, and exposes them to an MCP client through a single connection —
+either proxying every tool directly (namespaced) or, via the `find_tools`
+meta-tool, letting the client ask "what tool should I use for X?" and get
+back the most relevant ones instead of the whole list.
 
 There are two ways to run it:
 
-- **`meta-mcp serve`** — an MCP server over stdio for Claude Desktop / Claude
+- **`mcpdeck serve`** — an MCP server over stdio for Claude Desktop / Claude
   Code (or any MCP client). This is the integration most people want.
-- **`meta-mcp start`** — a standalone dashboard/router process with a Gradio
+- **`mcpdeck start`** — a standalone dashboard/router process with a Gradio
   web UI, useful for development, debugging tool selection, and inspecting
   child-server health outside of an MCP client.
 
-Not on PyPI: the `meta-mcp` name is squatted there, so installation is
-git-based via `uvx`/`uv tool install` as shown below.
+Install via `uvx`/`uv tool install` from git as shown below, or once a
+tagged release is published to PyPI, `uv tool install mcpdeck` /
+`uvx mcpdeck`.
 
 ## Prerequisites
 
@@ -30,12 +32,12 @@ git-based via `uvx`/`uv tool install` as shown below.
   selection. Optional if you only ever use `--no-setup` against an
   already-running Qdrant, or don't need tool-selection routing at all.
 - **[LM Studio](https://lmstudio.ai/)** (optional) — for local embeddings and
-  LLM-based tool selection. Without it, Meta MCP falls back to a bundled
+  LLM-based tool selection. Without it, MCP Deck falls back to a bundled
   `sentence-transformers` model automatically.
 
 ## Use with Claude Desktop / Claude Code
 
-This is the `meta-mcp serve` path: an MCP server over stdio that exposes every
+This is the `mcpdeck serve` path: an MCP server over stdio that exposes every
 child tool as `{server}__{tool}` plus a `find_tools` meta-tool. `stdout` is
 reserved for the JSON-RPC protocol — all logs and human-readable output go to
 stderr, so this is safe to run under any MCP client's process supervisor.
@@ -46,12 +48,12 @@ Add to your MCP client config (Claude Desktop's
 ```json
 {
   "mcpServers": {
-    "meta-mcp": {
+    "mcpdeck": {
       "command": "uvx",
       "args": [
         "--from",
-        "git+https://github.com/anirudhlath/meta-mcp",
-        "meta-mcp",
+        "git+https://github.com/anirudhlath/mcpdeck",
+        "mcpdeck",
         "serve",
         "--mcp-servers-json",
         "/absolute/path/to/mcp-servers.json"
@@ -63,7 +65,7 @@ Add to your MCP client config (Claude Desktop's
 
 `mcp-servers.json` uses the same `mcpServers` shape Claude Desktop itself
 uses, so you can point `--mcp-servers-json` at your existing Claude Desktop
-config to re-expose the same child servers through Meta MCP's tool-selection
+config to re-expose the same child servers through MCP Deck's tool-selection
 layer:
 
 ```json
@@ -83,13 +85,13 @@ Point `uv run --project` at it instead of `uvx`:
 ```json
 {
   "mcpServers": {
-    "meta-mcp": {
+    "mcpdeck": {
       "command": "uv",
       "args": [
         "run",
         "--project",
-        "/path/to/meta-mcp",
-        "meta-mcp",
+        "/path/to/mcpdeck",
+        "mcpdeck",
         "serve",
         "--mcp-servers-json",
         "/absolute/path/to/mcp-servers.json"
@@ -101,12 +103,12 @@ Point `uv run --project` at it instead of `uvx`:
 
 `serve` supports `--setup` (default `--no-setup`) if you want it to also
 detect/start a container runtime and Qdrant before serving — see
-`meta-mcp serve --help`. Restart Claude Desktop / Claude Code after editing
+`mcpdeck serve --help`. Restart Claude Desktop / Claude Code after editing
 the config.
 
 The Gradio web UI is **disabled on the `serve` path** even if your config sets
 `web_ui.enabled: true` — Gradio's `launch()` prints to stdout, which would
-corrupt the JSON-RPC channel. Use `meta-mcp start` when you want the dashboard.
+corrupt the JSON-RPC channel. Use `mcpdeck start` when you want the dashboard.
 
 ### `find_tools` and tool namespacing
 
@@ -115,8 +117,8 @@ legal in MCP tool names, so `server.tool` becomes `server__tool`; any other
 disallowed character is replaced with `-`, and the name is truncated to the
 MCP-mandated 64 characters). Call these directly like any other MCP tool.
 
-`find_tools` is a built-in meta-tool, always listed first, that runs Meta
-MCP's intelligent selection (vector / LLM / RAG, depending on config and what
+`find_tools` is a built-in meta-tool, always listed first, that runs MCP
+Deck's intelligent selection (vector / LLM / RAG, depending on config and what
 initialized successfully) against a natural-language query:
 
 ```json
@@ -125,7 +127,7 @@ initialized successfully) against a natural-language query:
 
 It returns a JSON list of `{"name": ..., "description": ..., "server": ...}`
 for the most relevant tools, which you then call directly by their namespaced
-name. This is the main point of Meta MCP: instead of a client seeing every
+name. This is the main point of MCP Deck: instead of a client seeing every
 tool from every child server at once, it can ask for just the ones relevant
 to the current task.
 
@@ -136,18 +138,18 @@ Run the dashboard/router (`start`) straight from this repository with `uvx`:
 ```bash
 # Automatic setup: detects Docker/Apple Container, starts Qdrant, opens the
 # web UI on http://localhost:8080
-uvx --from git+https://github.com/anirudhlath/meta-mcp meta-mcp
+uvx --from git+https://github.com/anirudhlath/mcpdeck mcpdeck
 
 # With explicit config
-uvx --from git+https://github.com/anirudhlath/meta-mcp meta-mcp \
+uvx --from git+https://github.com/anirudhlath/mcpdeck mcpdeck \
     --config my-config.yaml --mcp-servers-json my-servers.json
 
 # Or install it as a persistent CLI tool
-uv tool install git+https://github.com/anirudhlath/meta-mcp
-meta-mcp
+uv tool install git+https://github.com/anirudhlath/mcpdeck
+mcpdeck
 ```
 
-Running `meta-mcp` with no arguments (or with top-level flags like
+Running `mcpdeck` with no arguments (or with top-level flags like
 `--config`/`--web-ui`, with no subcommand) runs `start`. On startup it will:
 
 - Detect and set up a container runtime (Docker or Apple Container Framework)
@@ -155,13 +157,13 @@ Running `meta-mcp` with no arguments (or with top-level flags like
 - Auto-detect an existing `mcp-servers.json` or Claude Desktop config in
   standard locations (read-only — it does **not** write or modify your Claude
   Desktop config)
-- Start the Meta MCP server with the web UI at `http://localhost:8080`
+- Start the MCP Deck server with the web UI at `http://localhost:8080`
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    subgraph Server["Meta MCP server"]
+    subgraph Server["MCP Deck server"]
         Engine["Routing engine<br/>(primary strategy + fallback)"]
         Vector["Vector search router"]
         LLM["LLM router"]
@@ -178,7 +180,7 @@ flowchart TD
         Engine -->|selected tools / proxied calls| Manager
     end
 
-    Client["MCP client<br/>(Claude Desktop / Claude Code)"] -->|"MCP over stdio<br/>(meta-mcp serve)"| Engine
+    Client["MCP client<br/>(Claude Desktop / Claude Code)"] -->|"MCP over stdio<br/>(mcpdeck serve)"| Engine
 
     Vector --> Qdrant[("Qdrant<br/>tool + doc embeddings")]
     Pipeline --> Qdrant
@@ -192,9 +194,9 @@ flowchart TD
     Manager --> C3["Child MCP server<br/>(...)"]
 ```
 
-Main components (all under `src/meta_mcp/`):
+Main components (all under `src/mcpdeck/`):
 
-- **North-bound MCP server** (`server/mcp_stdio.py`): the `meta-mcp serve`
+- **North-bound MCP server** (`server/mcp_stdio.py`): the `mcpdeck serve`
   entry point — wraps `MetaMCPServer` in the MCP stdio protocol, publishes
   `{server}__{tool}` names, and provides `find_tools`
 - **Server core** (`server/meta_server.py`): initializes and owns every other
@@ -242,14 +244,17 @@ Main components (all under `src/meta_mcp/`):
 
 ### Auto-Detection
 
-`meta-mcp start` (and bare `meta-mcp`) looks for configuration files in these
+`mcpdeck start` (and bare `mcpdeck`) looks for configuration files in these
 locations when `--config`/`--mcp-servers-json` aren't given:
 
-**Main Config (meta-server.yaml):**
-- `./config/meta-server.yaml`
-- `./meta-server.yaml`
-- `~/.meta-mcp/config.yaml`
-- `/etc/meta-mcp/config.yaml`
+**Main Config (mcpdeck.yaml):**
+- `./config/mcpdeck.yaml`
+- `./mcpdeck.yaml`
+- `~/.mcpdeck/config.yaml`
+- `./config/meta-server.yaml` (legacy, pre-rename)
+- `./meta-server.yaml` (legacy, pre-rename)
+- `~/.meta-mcp/config.yaml` (legacy, pre-rename)
+- `/etc/meta-mcp/config.yaml` (legacy, pre-rename)
 
 **MCP Servers Config (JSON), read-only — never written to:**
 - `./mcp-servers.json`
@@ -257,12 +262,11 @@ locations when `--config`/`--mcp-servers-json` aren't given:
 - `~/.config/claude/claude_desktop_config.json` (Linux/Windows)
 - `~/.claude/claude_desktop_config.json`
 
-`meta-mcp serve` does not auto-detect a Claude Desktop `mcp-servers.json`
+`mcpdeck serve` does not auto-detect a Claude Desktop `mcp-servers.json`
 (pass `--mcp-servers-json` explicitly — see the Claude Desktop/Code section
 above), but when `--config` is omitted it still searches the same main-config
-locations as `start`, in order: `./config/meta-server.yaml`,
-`./meta-server.yaml`, `~/.meta-mcp/config.yaml`, `/etc/meta-mcp/config.yaml`
-(falling back to built-in defaults if none exist).
+locations as `start`, in the order listed above (falling back to built-in
+defaults if none exist).
 
 ### Creating Custom Config
 
@@ -283,7 +287,7 @@ locations as `start`, in order: `./config/meta-server.yaml`,
 }
 ```
 
-`meta-server.yaml` (every field is real and validated — unknown fields are
+`mcpdeck.yaml` (every field is real and validated — unknown fields are
 rejected; see `examples/simple-config.yaml` and `examples/advanced-config.yaml`
 for complete, working examples):
 
@@ -317,17 +321,17 @@ vector_store:
 Validate any config file before relying on it:
 
 ```bash
-uv run meta-mcp validate-config path/to/meta-server.yaml
+uv run mcpdeck validate-config path/to/mcpdeck.yaml
 ```
 
 ## Commands
 
 ```
-meta-mcp [OPTIONS] COMMAND [ARGS]...
+mcpdeck [OPTIONS] COMMAND [ARGS]...
 ```
 
-Running `meta-mcp` with no subcommand, or with a top-level flag (e.g.
-`meta-mcp --config x.yaml --web-ui`), routes to `start`.
+Running `mcpdeck` with no subcommand, or with a top-level flag (e.g.
+`mcpdeck --config x.yaml --web-ui`), routes to `start`.
 
 | Command | Purpose |
 |---|---|
@@ -338,24 +342,24 @@ Running `meta-mcp` with no subcommand, or with a top-level flag (e.g.
 | `list-strategies` | List available tool-selection strategies |
 | `debug-vector` | Run a test query against the vector search index |
 | `regenerate-embeddings` | Recompute tool embeddings (`--force` to clear and rebuild) |
-| `init-config` | Write a default `meta-server.yaml` |
+| `init-config` | Write a default `mcpdeck.yaml` |
 | `health` | Check system health and dependencies |
 
 Every command supports `--help` for its exact flags, e.g.
-`meta-mcp serve --help`. When running via `uvx`, prefix these with
-`uvx --from git+https://github.com/anirudhlath/meta-mcp`.
+`mcpdeck serve --help`. When running via `uvx`, prefix these with
+`uvx --from git+https://github.com/anirudhlath/mcpdeck`.
 
 ### `health`
 
 ```bash
-uv run meta-mcp health                    # text output, exits non-zero on issues
-uv run meta-mcp health --output-format json
-uv run meta-mcp health --fix --setup-docker --download-models
+uv run mcpdeck health                    # text output, exits non-zero on issues
+uv run mcpdeck health --output-format json
+uv run mcpdeck health --fix --setup-docker --download-models
 ```
 
 ## Docker
 
-`docker-compose.yml` runs Qdrant plus the `meta-mcp` dashboard service
+`docker-compose.yml` runs Qdrant plus the `mcpdeck` dashboard service
 (built from the repo `Dockerfile`, using `config/docker.yaml` which binds the
 web UI to `0.0.0.0:8080` and points `vector_store.host` at the `qdrant`
 service):
@@ -366,7 +370,7 @@ docker-compose up -d
 # Qdrant: http://localhost:6333/collections
 ```
 
-The container's `CMD` is `meta-mcp start --no-setup --config
+The container's `CMD` is `mcpdeck start --no-setup --config
 /app/config/docker.yaml` (Qdrant is provided by compose, so setup is skipped);
 its `HEALTHCHECK` curls `http://localhost:8080/` (the Gradio dashboard root —
 there is no `/health` HTTP endpoint).
@@ -377,8 +381,8 @@ For running Qdrant via Apple's container framework instead of Docker, see
 ## Development
 
 ```bash
-git clone https://github.com/anirudhlath/meta-mcp.git
-cd meta-mcp
+git clone https://github.com/anirudhlath/mcpdeck.git
+cd mcpdeck
 
 uv sync --extra dev
 uv run pre-commit install
@@ -391,10 +395,10 @@ uv run mypy src/
 ./scripts/check-all.sh
 
 # Run the stdio server against a local checkout:
-uv run meta-mcp serve --no-setup --mcp-servers-json path/to/mcp-servers.json --log-level DEBUG
+uv run mcpdeck serve --no-setup --mcp-servers-json path/to/mcp-servers.json --log-level DEBUG
 
 # Run dashboard mode against a local checkout:
-uv run meta-mcp start --log-level DEBUG
+uv run mcpdeck start --log-level DEBUG
 ```
 
 Tests are marked `unit`, `integration` (may spawn real subprocesses; no
@@ -405,14 +409,14 @@ Docker/Qdrant required — resilient init is exercised directly), and `slow`.
 **Qdrant connection failed**
 ```bash
 curl http://localhost:6333/collections
-uv run meta-mcp health --setup-docker
+uv run mcpdeck health --setup-docker
 ```
 
 **Upgrading from before v0.2.0**: vector-store point IDs and embedding cache
 keys changed (the old scheme used a per-process salted hash that produced
 duplicate points on every restart). Run this once after upgrading:
 ```bash
-uv run meta-mcp regenerate-embeddings --force
+uv run mcpdeck regenerate-embeddings --force
 ```
 
 **No MCP servers found**: create an `mcp-servers.json` file, or point
@@ -426,7 +430,7 @@ uv run meta-mcp regenerate-embeddings --force
 `null`/unset by default — the fallback `sentence-transformers` model is used
 unless you configure it explicitly).
 
-Logs: stderr in `serve` mode; `./logs/meta-server.log` and the web UI's log
+Logs: stderr in `serve` mode; `./logs/mcpdeck.log` and the web UI's log
 viewer in `start`/`run` mode (path from `logging.file` in your config).
 
 ## Security Considerations

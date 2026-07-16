@@ -27,10 +27,10 @@
    run).
 4. Run `./scripts/get-qdrant-ip.sh` and confirm it returns a real reachable
    IP; `curl http://<that-ip>:6333/collections` succeeds.
-5. Run `uv run meta-mcp run --config config/meta-server-apple.yaml
+5. Run `uv run mcpdeck run --config config/meta-server-apple.yaml
    --web-ui` and confirm the server initializes the vector store against
    that IP/host without falling back to "no Qdrant" resilient-init warnings.
-6. Separately, run `uv run meta-mcp serve --setup --mcp-servers-json
+6. Separately, run `uv run mcpdeck serve --setup --mcp-servers-json
    mcp-servers.json` on this same machine (Docker still down) and confirm
    `--setup`'s call into `SetupManager.setup_container_runtime()` +
    `setup_qdrant()` picks Apple Container the same way, without hanging or
@@ -42,10 +42,10 @@
    (re-running `install.sh`/setup scripts doesn't error on "already exists").
 
 ## Expected Result
-- On a Docker-less Apple Silicon Mac, both `install.sh` and `meta-mcp
+- On a Docker-less Apple Silicon Mac, both `install.sh` and `mcpdeck
   ...--setup` correctly select and drive the Apple Container path end to
   end, and Qdrant becomes reachable and usable by the server.
-- `meta-mcp serve --setup` keeps this entire setup sequence off stdout.
+- `mcpdeck serve --setup` keeps this entire setup sequence off stdout.
 
 ## Notes
 - No automated test can exercise this — it requires real Apple Container

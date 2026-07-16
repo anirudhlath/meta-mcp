@@ -10,13 +10,13 @@ from pathlib import Path
 
 import pytest
 
-from meta_mcp.config.loader import load_config
-from meta_mcp.config.models import MetaMCPConfig
+from mcpdeck.config.loader import load_config
+from mcpdeck.config.models import MetaMCPConfig
 
 # Repo root (tests/ -> repo root).
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-# Shipped YAML files that are NOT meta-mcp server configs and therefore must
+# Shipped YAML files that are NOT mcpdeck server configs and therefore must
 # not be validated against ``MetaMCPConfig``.
 NON_SERVER_CONFIGS = {
     # Apple "container" runtime spec for Qdrant (image/ports/volumes/...),
@@ -26,11 +26,11 @@ NON_SERVER_CONFIGS = {
 
 
 def _discover_shipped_configs() -> list[Path]:
-    """Collect every shipped meta-mcp YAML config that must validate."""
+    """Collect every shipped mcpdeck YAML config that must validate."""
     candidates: list[Path] = []
     candidates.extend(sorted((REPO_ROOT / "config").glob("*.yaml")))
     candidates.extend(sorted((REPO_ROOT / "examples").glob("*.yaml")))
-    root_config = REPO_ROOT / "meta-server.yaml"
+    root_config = REPO_ROOT / "mcpdeck.yaml"
     if root_config.exists():
         candidates.append(root_config)
     return [p for p in candidates if p.name not in NON_SERVER_CONFIGS]
@@ -42,7 +42,7 @@ SHIPPED_CONFIGS = _discover_shipped_configs()
 def test_shipped_configs_discovered() -> None:
     """Sanity check that discovery found the shipped configs (not an empty run)."""
     names = {p.name for p in SHIPPED_CONFIGS}
-    assert "meta-server.yaml" in names
+    assert "mcpdeck.yaml" in names
     assert "simple-config.yaml" in names
     assert "advanced-config.yaml" in names
 

@@ -1,10 +1,10 @@
-# Advanced Meta MCP Server Configuration Example
+# Advanced MCP Deck Configuration Example
 # Demonstrates every available configuration field with its real name.
 # Fields are validated against the Pydantic models in
-# src/meta_mcp/config/models.py; unknown fields are rejected (extra="forbid").
+# src/mcpdeck/config/models.py; unknown fields are rejected (extra="forbid").
 
 server:
-  name: "advanced-meta-mcp-server"
+  name: "advanced-mcpdeck"
   host: "localhost"
   port: 3456
 
@@ -93,7 +93,7 @@ web_ui:
 # Logging configuration
 logging:
   level: "INFO"
-  file: "./logs/meta-server.log"
+  file: "./logs/mcpdeck.log"
   max_files: 5
   max_size_mb: 10
   console: true
