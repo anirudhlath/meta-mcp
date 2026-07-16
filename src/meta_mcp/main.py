@@ -58,18 +58,12 @@ def run_server(
         "--log-level",
         help="Log level (DEBUG, INFO, WARNING, ERROR)",
     ),
-    reload: bool = typer.Option(
-        False,
-        "--reload",
-        help="Enable auto-reload for development",
-    ),
 ) -> None:
     """Start the Meta MCP Server."""
 
     # Load configuration
     try:
-        config_path = getattr(config, "value", config)
-        server_config = load_config(config_path, mcp_servers_json)
+        server_config = load_config(config, mcp_servers_json)
     except Exception as e:
         console.print(f"[red]Error loading configuration: {e}[/red]")
         sys.exit(1)
@@ -93,40 +87,15 @@ def run_server(
     logger.info(f"Web UI: {'enabled' if server_config.web_ui.enabled else 'disabled'}")
 
     # Create and run server
-    config_path_str = getattr(config, "value", config)
-    server = MetaMCPServer(server_config, config_path_str)
+    server = MetaMCPServer(server_config, config)
 
     try:
-        if reload:
-            # Development mode with auto-reload
-            logger.info("Running in development mode with auto-reload")
-            run_with_reload(server)
-        else:
-            # Production mode
-            asyncio.run(server.run())
+        asyncio.run(server.run())
     except KeyboardInterrupt:
         logger.info("Received interrupt signal, shutting down...")
     except Exception as e:
         logger.error(f"Server error: {e}", exc_info=True)
         sys.exit(1)
-
-
-def run_with_reload(server: MetaMCPServer) -> None:
-    """Run server with auto-reload for development."""
-    try:
-        import watchdog.events  # noqa: F401
-        import watchdog.observers  # noqa: F401
-    except ImportError:
-        console.print(
-            "[yellow]Watchdog not installed, running without auto-reload[/yellow]"
-        )
-        asyncio.run(server.run())
-        return
-
-    # TODO: Implement file watching and auto-reload
-    # For now, just run normally
-    console.print("[yellow]Auto-reload not yet implemented, running normally[/yellow]")
-    asyncio.run(server.run())
 
 
 @app.command()
@@ -248,26 +217,28 @@ def regenerate_embeddings(
             server_config = load_config(config, mcp_servers_json)
             server = MetaMCPServer(server_config, config)
 
-            # Initialize server components
+            # Initialize server components (also populates available_tools)
             await server.initialize()
 
-            # Get all available tools
-            tools = []
-            for manager in server.child_server_managers.values():
-                if manager.tools:
-                    tools.extend(manager.tools.values())
+            # Get all available tools discovered from child servers
+            tools = list(server.available_tools)
 
             console.print(f"Found {len(tools)} tools to re-embed")
 
             if force:
-                # Clear existing embeddings
+                # Clear existing embeddings so they are recomputed below
                 for tool in tools:
                     tool.embedding = None
                 console.print("Cleared existing embeddings")
 
-            # Regenerate embeddings using current embedding service
-            if hasattr(server.tool_router, "update_tool_embeddings"):
-                await server.tool_router.update_tool_embeddings(tools)
+            # Regenerate embeddings using the vector router's embedding service
+            vector_router = (
+                server.routing_engine.routers.get("vector")
+                if server.routing_engine
+                else None
+            )
+            if vector_router is not None:
+                await vector_router.update_tool_embeddings(tools)
                 console.print(
                     f"[green]✓ Successfully regenerated embeddings for {len(tools)} tools[/green]"
                 )
@@ -276,7 +247,7 @@ def regenerate_embeddings(
                     "[red]✗ Current router doesn't support embedding updates[/red]"
                 )
 
-            await server.cleanup()
+            await server.shutdown()
 
         except Exception as e:
             console.print(f"[red]Regeneration failed: {e}[/red]")
@@ -684,10 +655,11 @@ def serve(
     )
 
 
+_TOP_LEVEL_FLAGS = {"--help", "-h", "--install-completion", "--show-completion"}
+
+
 def main_uvx() -> None:
     """Main entry point for uvx execution."""
-    import sys
-
     # If no arguments provided, use the start command with defaults
     if len(sys.argv) == 1:
         # Call internal function directly to avoid Typer OptionInfo issues
@@ -701,6 +673,13 @@ def main_uvx() -> None:
             setup=True,
         )
     else:
+        # Documented invocations like `meta-mcp --config x.yaml --web-ui` pass
+        # options with no explicit subcommand; Typer would otherwise reject
+        # them as unknown top-level options. Insert the implicit `start`
+        # subcommand, unless the first argument is a recognized top-level
+        # flag that must reach `app()` unmodified.
+        if sys.argv[1].startswith("-") and sys.argv[1] not in _TOP_LEVEL_FLAGS:
+            sys.argv.insert(1, "start")
         # Use normal typer app
         app()
 
