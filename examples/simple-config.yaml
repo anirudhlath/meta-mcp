@@ -19,7 +19,7 @@ strategy:
 # Optional inline child MCP servers (or pass --mcp-servers-json instead)
 child_servers:
   - name: "filesystem-tools"
-    command: ["uvx", "mcp-server-filesystem", "/tmp"]
+    command: ["npx", "-y", "@modelcontextprotocol/server-filesystem", "/tmp"]
     enabled: true
     documentation: "docs/tools/filesystem.md"
 

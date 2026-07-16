@@ -18,7 +18,7 @@ strategy:
 # (Alternatively, supply these via --mcp-servers-json in Claude Desktop format.)
 child_servers:
   - name: "filesystem-server"
-    command: ["uvx", "mcp-server-filesystem", "${HOME}/workspace"]
+    command: ["npx", "-y", "@modelcontextprotocol/server-filesystem", "${HOME}/workspace"]
     enabled: true
     documentation: "docs/tools/filesystem.md"
     env:
